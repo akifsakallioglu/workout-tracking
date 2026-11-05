@@ -35,7 +35,7 @@ Turuncu az olduğu için anlam taşır. Bir ekranda aynı anda en fazla bir turu
 - **Kart başlığı:** solda başlık (h2, `--font-size-lg`, 600), sağda kısa bilgi ("Hedef 3 × 12", `--muted`, satır kırılmaz). Başlık uzunsa alt satıra geçer (`min-width: 0; overflow-wrap: anywhere`); sağdaki bilgi ilk satırla hizalı kalır ve küçülmez.
 - **Kart içi kutu** ("Geçen sefer", makine formu, ad düzeltme): `--subtle` zemin, `--radius-sm`, iç boşluk `--space-3`. İçinde turuncu yazı yok.
 - **Vurgulu kart** (devam eden antrenman): kenar `--highlight`.
-- **Ayarlar kartı:** başlık `h2.card-title`; içinde solda simge (`--icon-lg`, `--accent`, süs: `download`, `restore`, `database`), sonra başlık yazısı.
+- **Ayarlar kartı:** başlık `h2.card-title`; içinde solda simge (`--icon-lg`, `--accent`, süs: `download`, `calendar`, `restore`, `database`), sonra başlık yazısı.
 
 ## Liste öğeleri
 Başka ekrana götüren öğeler: ana sayfadaki günler, geçmiş, ilerleme listesi, program günleri ve satırları.
@@ -55,6 +55,7 @@ Başka ekrana götüren öğeler: ana sayfadaki günler, geçmiş, ilerleme list
 - **Yan yana form** (gün adı ve Kaydet): kutu `flex: 1`, düğme yanında; ikisi de 44 px ve alt kenardan hizalı.
 - **Hedef kutuları** (Set / En çok tekrar): iki eşit sütun (bugünkü ızgara).
 - **İpucu metni** (`.field-hint`, `.machine-summary`): `--font-size-sm`, `--muted`.
+- **Tarih kutusu** (`input type="date"`): metin kutusuyla aynı ölçü ve renkler; seçici tarayıcınındır (`color-scheme: dark` onu koyu çizer). En az 11rem genişlik: daha darında tarihin sonu takvim simgesinin altında kalır, bu yüzden telefonda kutular alt alta durur (`.date-fields`). Görünen tarih biçimini telefonun dili belirler; değer hep `2026-11-09` biçimindedir.
 - **Dosya seçici** (geri yükleme): tarayıcının `<input type="file">`'ı kalır (`#restore-file`, `accept`, `change` olayı). Yalnızca düğmesi `::file-selector-button` ile ikincil düğme gibi biçimlenir; seçilen dosyanın adı `--muted`. Görseldeki dosya simgesi için gizli girdi ile etiket-düğme gerekir ve dosya adını JS yazar; bu yapı değişikliği olduğundan önce sorulur.
 
 ## Çipler
@@ -91,7 +92,7 @@ Mesaj metinleri ve `role` öznitelikleri değişmez; ekran okuyucu bunları bug�
 - Renk yazıdan gelir (`currentColor`): liste oku `--muted`, Ayarlar simgesi `--accent`. Boyut `--icon-md` ya da `--icon-lg`.
 - Yazının yanındaki simge süstür (`aria-hidden`), adı yazı verir. Yalnız simgesi olan düğmenin `aria-label`'ı olur (↑ ↓ düğmelerinde bugün var).
 - Metindeki işaretler karakter olarak kalır: ←, ↑, ↓, +, −, ✓, ·. Erişilebilir adlar ve testler bunlara bağlıdır.
-- Gereken SVG'ler yalnızca şunlar: liste oku (sağa bakan açılı ok); Yedek için indirme (aşağı ok ve tepsi); Yedeği geri yükle için yükleme ya da geri dönen ok; Kalıcı depolama için veritabanı. Seçim kutusu oku isteğe bağlıdır (Form alanları). "Sıradaki" kartındaki gün görselleri SVG değil PNG'dir; aşağıdaki "Gün görselleri" bölümü.
+- Gereken SVG'ler yalnızca şunlar: liste oku (sağa bakan açılı ok); Yedek için indirme (aşağı ok ve tepsi); Tarih aralığı için takvim; Yedeği geri yükle için yükleme ya da geri dönen ok; Kalıcı depolama için veritabanı. Seçim kutusu oku isteğe bağlıdır (Form alanları). "Sıradaki" kartındaki gün görselleri SVG değil PNG'dir; aşağıdaki "Gün görselleri" bölümü.
 - **Bulut simgesi kullanılmaz:** uygulamada eşitleme yoktur, yedek cihaza inen bir dosyadır.
 - Simgeler basit yollarla (path) elle çizilir. Hazır bir setten alınırsa lisansı kontrol edilir ve kaynağı not edilir.
 

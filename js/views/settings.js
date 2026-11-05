@@ -1,5 +1,14 @@
-// Ayarlar: yedek alma, yedeği geri yükleme ve kalıcı depolama.
-import { activeSession, backupFileName, buildBackup, formatDateTime, parseBackup } from '../logic.js';
+// Ayarlar: yedek alma, tarih aralığını dışa aktarma, yedeği geri yükleme ve kalıcı depolama.
+import {
+  activeSession,
+  backupFileName,
+  buildBackup,
+  buildRangeExport,
+  dateRangeError,
+  formatDateTime,
+  parseBackup,
+  rangeFileName,
+} from '../logic.js';
 import {
   isStoragePersisted,
   loadProgram,
@@ -17,6 +26,7 @@ export async function renderSettings(container) {
     sessionCount: (await loadSessions()).length,
     persisted: await isStoragePersisted(),
     backupMessage: '',
+    range: { from: '', to: '', field: null, message: '', failed: false }, // tarih aralığı formu
     pending: null, // denetlenmiş, onay bekleyen yedek
     restoreMessage: '',
     restoreFailed: false,
@@ -45,6 +55,20 @@ export async function renderSettings(container) {
         <p id="backup-message" class="status-message" role="status">${escapeHtml(state.backupMessage)}</p>
       </section>
 
+      <section class="card settings-section" aria-labelledby="range-title">
+        <h2 id="range-title" class="card-title">${icon('calendar')}Tarih aralığını dışa aktar</h2>
+        <p class="muted">Seçtiğiniz iki tarih arasındaki (o günler dahil) bitmiş antrenmanlar JSON dosyası olarak iner. Bu dosya yedeğin yerine geçmez ve geri yüklenemez.</p>
+        <div class="date-fields">
+          ${dateField('from', 'Başlangıç tarihi')}
+          ${dateField('to', 'Bitiş tarihi')}
+        </div>
+        <div class="actions">
+          <button type="button" class="button secondary" data-action="range-download"${state.busy ? ' disabled' : ''}>Aralığı indir</button>
+          ${canShare ? `<button type="button" class="button secondary" data-action="range-share" aria-label="Tarih aralığını paylaş"${state.busy ? ' disabled' : ''}>Paylaş…</button>` : ''}
+        </div>
+        <p id="range-message" class="${state.range.failed ? 'message' : 'status-message'}" role="${state.range.failed ? 'alert' : 'status'}">${escapeHtml(state.range.message)}</p>
+      </section>
+
       <section class="card settings-section" aria-labelledby="restore-title">
         <h2 id="restore-title" class="card-title">${icon('restore')}Yedeği geri yükle</h2>
         <p class="muted">Yedek dosyası seçin. Dosya önce denetlenir; onaylarsanız bu cihazdaki program ve antrenmanlar yedektekilerle değiştirilir.</p>
@@ -62,6 +86,15 @@ export async function renderSettings(container) {
         ${state.persisted === false ? `<div class="actions"><button type="button" class="button secondary" data-action="persist">Kalıcı depolama iste</button></div>` : ''}
         <p id="storage-message" class="status-message" role="status">${escapeHtml(state.storageMessage)}</p>
       </section>`;
+  }
+
+  // max: yıl dört haneli kalır (tarihler metin olarak karşılaştırılır). Tarih ileride olabilir.
+  function dateField(name, label) {
+    return `
+      <div class="field">
+        <label for="range-${name}">${label}</label>
+        <input id="range-${name}" name="${name}" type="date" max="9999-12-31" value="${escapeHtml(state.range[name])}"${state.range.field === name ? ' aria-invalid="true"' : ''}${state.busy ? ' disabled' : ''}>
+      </div>`;
   }
 
   function restoreSummaryHtml() {
@@ -122,6 +155,46 @@ export async function renderSettings(container) {
       state.backupMessage = started
         ? `${started} Son yedek tarihi kaydedilemedi. ${errorReason(error)}`
         : `Yedek alınamadı. ${errorReason(error)}`;
+    } finally {
+      state.busy = false;
+      render();
+    }
+  }
+
+  // Seçilen tarih aralığının dosyası. Yedek değildir: son yedek tarihi ve hatırlatma değişmez.
+  async function exportRange(share) {
+    const { range } = state;
+    const problem = dateRangeError(range.from, range.to);
+    Object.assign(range, { message: problem?.error ?? '', failed: Boolean(problem), field: problem?.field ?? null });
+    if (problem) {
+      render();
+      container.querySelector(`#range-${problem.field}`).focus();
+      return;
+    }
+    state.busy = true;
+    render();
+    try {
+      const data = buildRangeExport(await loadSessions(), range.from, range.to, new Date().toISOString());
+      if (!data.sessions.length) {
+        range.message = 'Bu tarih aralığında bitmiş antrenman yok. Dosya oluşturulmadı.';
+        range.failed = true;
+        return;
+      }
+      const name = rangeFileName(range.from, range.to);
+      const file = new File([JSON.stringify(data, null, 2)], name, { type: 'application/json' });
+      const summary = `${name} (${data.sessions.length} antrenman)`;
+      if (share) {
+        await navigator.share({ files: [file], title: 'Antrenman verileri' });
+        range.message = `Dosya paylaşıldı: ${summary}. Seçtiğiniz yere kaydedildiğini denetleyin.`;
+      } else {
+        download(file);
+        range.message = `İndirme başlatıldı: ${summary}. Dosyanın kaydedildiğini denetleyin.`;
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') return; // kullanıcı paylaşmaktan vazgeçti
+      console.warn('Tarih aralığı dışa aktarılamadı', error);
+      range.message = share ? 'Dosya paylaşılamadı. "Aralığı indir" ile deneyin.' : `Dosya oluşturulamadı. ${errorReason(error)}`;
+      range.failed = true;
     } finally {
       state.busy = false;
       render();
@@ -190,6 +263,8 @@ export async function renderSettings(container) {
     if (!action || state.busy) return;
     if (action === 'download') exportBackup(false);
     else if (action === 'share') exportBackup(true);
+    else if (action === 'range-download') exportRange(false);
+    else if (action === 'range-share') exportRange(true);
     else if (action === 'restore') restore();
     else if (action === 'cancel-restore') {
       state.pending = null;
@@ -200,6 +275,16 @@ export async function renderSettings(container) {
 
   container.addEventListener('change', (event) => {
     if (event.target.id === 'restore-file') readBackup(event.target);
+  });
+
+  // Tarih kutuları: değerler ekran yeniden çizilince durur. Kullanıcı değiştirmeye başlayınca mesaj ve
+  // hata işareti kalkar; ekran çizilmez, açık tarih seçici kapanmasın.
+  container.addEventListener('input', (event) => {
+    const { target } = event;
+    if (target.id !== 'range-from' && target.id !== 'range-to') return;
+    Object.assign(state.range, { [target.name]: target.value, field: null, message: '', failed: false });
+    container.querySelector('#range-message').textContent = '';
+    container.querySelector('.date-fields [aria-invalid]')?.removeAttribute('aria-invalid');
   });
 
   render();

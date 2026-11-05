@@ -1274,6 +1274,160 @@ def backup_steps(run):
     ]
 
 
+# ---------------------------------------------------------------- Tarih aralığını dışa aktarma
+
+RANGE_NOT_RESTORABLE = ("Bu dosya tarih aralığıyla dışa aktarılmış; yalnızca o tarihlerin antrenmanlarını içerdiği için "
+                        "geri yüklenemez. Yedek dosyası seçin. Hiçbir şey değiştirilmedi.")
+
+
+def range_export_steps(run):
+    state = {}
+
+    def range_message(page):
+        return page.locator("#range-message")
+
+    def pick_dates(page, start, end):
+        page.get_by_label("Başlangıç tarihi").fill(start)
+        page.get_by_label("Bitiş tarihi").fill(end)
+
+    def create_records(page):
+        page.goto(run.base_url + "/")
+        expect(page.get_by_role("heading", level=1)).to_have_text("Antrenman Takibi")
+
+        def record(record_id, month, day, hour, minute, finished=True):
+            started = page.evaluate(
+                "([month, day, hour, minute]) => new Date(2026, month - 1, day, hour, minute).toISOString()",
+                [month, day, hour, minute])
+            return {
+                "id": record_id,
+                "dayId": "push",
+                "dayName": "Push",
+                "startedAt": started,
+                "finishedAt": started if finished else None,
+                "entries": [{
+                    "exerciseId": "rope-pushdown",
+                    "equipmentId": "eq-kablo",
+                    "name": "Rope Pushdown",
+                    "equipmentName": "Kablo",
+                    "unit": "kg",
+                    "options": ["rope-pushdown"],
+                    "target": {"sets": 3, "repMin": 12, "repMax": 15},
+                    "sets": [{"weight": 40, "reps": 12}],
+                }] if finished else [],
+                **({} if finished else {"draft": {"cards": []}}),
+            }
+
+        # Aralığın iki yanındaki kayıtlar gece yarısına çok yakın; devam eden antrenman aralığın içinde.
+        for values in [("aralik-1", 12, 1, 0, 10), ("kasim-30", 11, 30, 23, 50), ("kasim-8", 11, 8, 23, 50),
+                       ("kasim-20", 11, 20, 18, 0), ("kasim-9", 11, 9, 0, 10)]:
+            page.evaluate(PUT_SCRIPT, ["sessions", record(*values)])
+        page.evaluate(PUT_SCRIPT, ["sessions", record("devam", 11, 21, 18, 0, finished=False)])
+        page.reload()
+        page.get_by_role("link", name="Ayarlar").click()
+        expect(page.get_by_role("heading", level=2, name="Tarih aralığını dışa aktar")).to_be_visible()
+
+    def form_validation(page):
+        download = page.get_by_role("button", name="Aralığı indir")
+        start, end = page.get_by_label("Başlangıç tarihi"), page.get_by_label("Bitiş tarihi")
+        download.click()
+        expect(range_message(page)).to_have_text("Başlangıç ve bitiş tarihini seçin.")
+        expect(start).to_have_attribute("aria-invalid", "true")
+        expect(start).to_be_focused()
+        start.fill("2026-11-30")  # değiştirmeye başlayınca uyarı kalkar
+        expect(range_message(page)).to_have_text("")
+        expect(start).not_to_have_attribute("aria-invalid", "true")
+        download.click()
+        expect(range_message(page)).to_have_text("Bitiş tarihini seçin.")
+        expect(page.get_by_label("Bitiş tarihi")).to_be_focused()
+        expect(page.get_by_label("Başlangıç tarihi")).to_have_value("2026-11-30")  # ekran çizilince değer durur
+        pick_dates(page, "2026-11-30", "2026-11-09")
+        page.get_by_role("button", name="Aralığı indir").click()
+        expect(range_message(page)).to_have_text("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
+        page.screenshot(path=str(ARTIFACTS / "asama17-aralik-uyari.png"), full_page=True)
+        pick_dates(page, "2026-10-01", "2026-10-31")
+        page.get_by_role("button", name="Aralığı indir").click()
+        expect(range_message(page)).to_have_text("Bu tarih aralığında bitmiş antrenman yok. Dosya oluşturulmadı.")
+
+    def download_range(page):
+        pick_dates(page, "2026-11-09", "2026-11-30")
+        with page.expect_download() as info:
+            page.get_by_role("button", name="Aralığı indir").click()
+        file = info.value
+        assert file.suggested_filename == "antrenmanlar-2026-11-09-2026-11-30.json", file.suggested_filename
+        path = ARTIFACTS / file.suggested_filename
+        file.save_as(path)
+        state["path"] = path
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data["range"] == {"from": "2026-11-09", "to": "2026-11-30"}, data["range"]
+        assert [session["id"] for session in data["sessions"]] == ["kasim-9", "kasim-20", "kasim-30"], data["sessions"]
+        assert data["sessions"][0]["entries"][0]["sets"] == [{"weight": 40, "reps": 12}], data["sessions"][0]
+        assert "program" not in data and "backupVersion" not in data, data.keys()
+        expect(range_message(page)).to_have_text(
+            "İndirme başlatıldı: antrenmanlar-2026-11-09-2026-11-30.json (3 antrenman). Dosyanın kaydedildiğini denetleyin.")
+        expect(page.get_by_label("Başlangıç tarihi")).to_have_value("2026-11-09")
+        expect(page.get_by_label("Bitiş tarihi")).to_have_value("2026-11-30")
+        # Yedek değildir: son yedek tarihi yazılmaz, hatırlatma ertelenmez.
+        expect(page.locator("#last-backup")).to_have_text("Son yedek: henüz yedek alınmadı")
+        assert not (page.evaluate(READ_SCRIPT, ["meta", "settings"]) or {}).get("lastBackupAt"), "Tarih yazılmamalı"
+        page.screenshot(path=str(ARTIFACTS / "asama17-aralik.png"), full_page=True)
+
+    def range_file_not_restorable(page):
+        before = snapshot(page)
+        page.locator("#restore-file").set_input_files(state["path"])
+        expect(page.locator("#restore-message")).to_have_text(RANGE_NOT_RESTORABLE)
+        expect(page.locator("#restore-summary")).to_have_count(0)
+        assert snapshot(page) == before, "Aralık dosyası hiçbir şeyi değiştirmemeli"
+
+    def share_and_phone_widths(page):
+        page.evaluate("""() => {
+          navigator.canShare = () => true;
+          navigator.share = (data) => {
+            window.__shared = data.files[0].name;
+            if (window.__shareResult === 'cancel') return Promise.reject(new DOMException('Test', 'AbortError'));
+            if (window.__shareResult === 'fail') return Promise.reject(new DOMException('Test', 'NotAllowedError'));
+            return Promise.resolve();
+          };
+        }""")
+        page.get_by_role("link", name="Ana Sayfa").click()
+        page.get_by_role("link", name="Ayarlar").click()
+        expect(page.get_by_role("button", name="Paylaş…")).to_have_count(1)  # tam yedeğin düğmesi
+        share = page.get_by_role("button", name="Tarih aralığını paylaş")
+        expect(share).to_have_text("Paylaş…")
+        for width in (320, 390):  # iki düğmeli kart: taşma ve dokunma alanı
+            page.set_viewport_size({"width": width, "height": PHONE["height"]})
+            overflow = page.evaluate(OVERFLOW_SCRIPT)
+            assert overflow["page"] <= 0, f"{width} px: yatay taşma {overflow}"
+            assert page.evaluate(SMALL_TARGETS_SCRIPT) == [], page.evaluate(SMALL_TARGETS_SCRIPT)
+            box = page.get_by_label("Bitiş tarihi").bounding_box()
+            card_box = page.locator("section[aria-labelledby='range-title']").bounding_box()
+            assert box["x"] + box["width"] <= card_box["x"] + card_box["width"], f"{width} px: tarih kutusu karttan taşıyor"
+            assert box["width"] >= 176, f"{width} px: tarih kutusu dar, tarihin sonu simgenin altında kalır: {box['width']}"
+            if width == 320:
+                page.locator("section[aria-labelledby='range-title']").screenshot(path=str(ARTIFACTS / "asama17-aralik-320.png"))
+        page.set_viewport_size(PHONE)
+        pick_dates(page, "2026-11-09", "2026-11-30")
+        page.get_by_role("button", name="Tarih aralığını paylaş").click()
+        expect(range_message(page)).to_have_text(
+            "Dosya paylaşıldı: antrenmanlar-2026-11-09-2026-11-30.json (3 antrenman). Seçtiğiniz yere kaydedildiğini denetleyin.")
+        assert page.evaluate("window.__shared") == "antrenmanlar-2026-11-09-2026-11-30.json"
+        page.evaluate("window.__shareResult = 'cancel'")
+        page.get_by_role("button", name="Tarih aralığını paylaş").click()
+        expect(range_message(page)).to_have_text("")  # vazgeçince mesaj yok
+        expect(page.get_by_role("button", name="Tarih aralığını paylaş")).to_be_enabled()
+        page.evaluate("window.__shareResult = 'fail'")
+        page.get_by_role("button", name="Tarih aralığını paylaş").click()
+        expect(range_message(page)).to_have_text('Dosya paylaşılamadı. "Aralığı indir" ile deneyin.')
+        expect(page.locator("#last-backup")).to_have_text("Son yedek: henüz yedek alınmadı")
+
+    return [
+        ("Kayıtlar oluşturuluyor; Ayarlar'da tarih aralığı kartı var", create_records),
+        ("Tarih aralığı formu: eksik ve ters tarih, aralıkta antrenman yok; değerler duruyor", form_validation),
+        ("Aralık indiriliyor: iki gün dahil, eskiden yeniye; devam eden ve aralık dışı yok; son yedek tarihi değişmiyor", download_range),
+        ("Aralık dosyası geri yüklenmiyor; hiçbir şey değişmiyor", range_file_not_restorable),
+        ("Aralık paylaşılıyor; vazgeçme ve hata; 320 ve 390 px'te sığıyor", share_and_phone_widths),
+    ]
+
+
 # ---------------------------------------------------------------- Makine silme ve ilerleme sayacı
 
 def counter_line(scope):
@@ -3316,7 +3470,7 @@ def design_steps(run):
 
         # Ayarlar: kart başlıklarında simge (yedek için indirme; bulut yok), başlık adı yazıdan.
         page.goto(run.base_url + "/#/ayarlar")
-        expect(page.locator(".card-title .icon")).to_have_count(3)
+        expect(page.locator(".card-title .icon")).to_have_count(4)
         expect(page.get_by_role("heading", name="Yedek", exact=True)).to_be_visible()
         page.screenshot(path=str(ARTIFACTS / "asama11-ayarlar.png"), full_page=True)
 
@@ -3525,6 +3679,7 @@ def main():
                      init_script=FAIL_WRITES_LATER_SCRIPT)
             run.flow("IndexedDB bağlantısı kapanınca", connection_steps(run), init_script=CONNECTION_SCRIPT)
             run.flow("Yedekleme", backup_steps(run), init_script=FAIL_WRITES_SCRIPT)
+            run.flow("Tarih aralığını dışa aktarma", range_export_steps(run))
             run.flow("Makine silme ve ilerleme sayacı", machines_and_counter_steps(run))
             run.flow("Dönüşümlü hareket önerisi", rotation_steps(run))
             run.flow("Geçmiş ve düzeltme", history_steps(run))

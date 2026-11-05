@@ -7,12 +7,14 @@ import {
   backupReminder,
   buildBackup,
   buildEntry,
+  buildRangeExport,
   buildSession,
   METRICS,
   changedEquipment,
   collectSets,
   counterText,
   dateBadge,
+  dateRangeError,
   dayNameError,
   defaultEquipmentId,
   editLayout,
@@ -50,6 +52,7 @@ import {
   progressCounter,
   progressIndex,
   programTarget,
+  rangeFileName,
   renamedDay,
   renamedExercise,
   resetProgram,
@@ -613,6 +616,47 @@ test('yazma: istekler verilir verilmez işlem tamamlanmaya başlar (commit)', ()
 
 test('yedek dosyasının adı yerel tarihi taşıyor', () => {
   assertEqual(backupFileName(new Date(2026, 8, 29, 23, 30)), 'antrenman-yedegi-2026-09-29.json');
+});
+
+test('tarih aralığı dosyası: iki gün de dahil, başladığı yerel tarihe göre, eskiden yeniye; yalnızca bitmiş antrenmanlar', () => {
+  const at = (month, day, hour, minute) => new Date(2026, month - 1, day, hour, minute).toISOString();
+  const list = [
+    session({ id: 'aralik-1', date: at(12, 1, 0, 10) }),
+    session({ id: 'kasim-30', date: at(11, 30, 23, 50) }),
+    session({ id: 'kasim-8', date: at(11, 8, 23, 50) }),
+    session({ id: 'kasim-20', date: at(11, 20, 18, 0) }),
+    session({ id: 'kasim-9', date: at(11, 9, 0, 10) }),
+    session({ id: 'devam', date: at(11, 21, 18, 0), finished: false }),
+  ];
+  const exportedAt = '2026-12-05T10:00:00.000Z';
+  const ids = (from, to) => buildRangeExport(list, from, to, exportedAt).sessions.map(({ id }) => id);
+  assertEqual(ids('2026-11-09', '2026-11-30'), ['kasim-9', 'kasim-20', 'kasim-30']);
+  assertEqual(ids('2026-11-20', '2026-11-20'), ['kasim-20'], 'tek gün');
+  assertEqual(ids('2026-10-01', '2026-10-31'), [], 'aralıkta antrenman yok');
+  assertEqual(list[0].id, 'aralik-1', 'kayıtların sırası değişmez');
+  const data = buildRangeExport(list, '2026-11-09', '2026-11-30', exportedAt);
+  assertEqual([data.app, data.exportedAt, data.range], ['antrenman-takibi', exportedAt, { from: '2026-11-09', to: '2026-11-30' }]);
+  assertEqual(data.sessions[0], list[4], 'kayıt olduğu gibi');
+  assertEqual(rangeFileName('2026-11-09', '2026-11-30'), 'antrenmanlar-2026-11-09-2026-11-30.json');
+});
+
+test('tarih aralığı formu: iki tarih de seçilir, başlangıç bitişten sonra olamaz; aynı gün ve ileri tarih olur', () => {
+  assertEqual(dateRangeError('', ''), { error: 'Başlangıç ve bitiş tarihini seçin.', field: 'from' });
+  assertEqual(dateRangeError('', '2026-11-30'), { error: 'Başlangıç tarihini seçin.', field: 'from' });
+  assertEqual(dateRangeError('2026-11-09', ''), { error: 'Bitiş tarihini seçin.', field: 'to' });
+  assertEqual(dateRangeError('2026-11-30', '2026-11-09'), { error: 'Başlangıç tarihi bitiş tarihinden sonra olamaz.', field: 'to' });
+  assertEqual(dateRangeError('2026-11-09', '2026-11-09'), null);
+  assertEqual(dateRangeError('2999-01-01', '2999-12-31'), null);
+});
+
+test('tarih aralığı dosyası yedek değildir: programı yok, geri yüklenmez', () => {
+  const message = 'Bu dosya tarih aralığıyla dışa aktarılmış; yalnızca o tarihlerin antrenmanlarını içerdiği için geri yüklenemez. Yedek dosyası seçin.';
+  const backup = sampleBackup();
+  const data = buildRangeExport(backup.sessions, '2026-09-01', '2026-09-30', '2026-09-30T18:00:00.000Z');
+  assertEqual(data.sessions.map(({ id }) => id), ['bitti'], 'devam eden antrenman girmez');
+  assert(!('program' in data) && !('backupVersion' in data), 'yedek alanları yok');
+  assertEqual(parseBackup(JSON.stringify(data)).error, message);
+  assertEqual(parseBackup(JSON.stringify({ ...backup, range: data.range })).error, message, 'yedek alanları olsa da');
 });
 
 test('yedek hatırlatması: son yedekten ya da ilk antrenmandan bu yana 30 günden fazla geçince', () => {

@@ -167,6 +167,7 @@ session = { id, dayId, dayName, startedAt, finishedAt /* devam ederken null */,
   - "Programı sıfırla", yapıştırdığınız programı geri getirir. Geçmiş ve makineler korunur.
 - **Ayarlar:**
   - JSON yedeği indirme. Tarayıcı dosya paylaşmayı destekliyorsa ek olarak paylaş düğmesi.
+  - Tarih aralığını dışa aktarma: seçilen iki tarih arasındaki bitmiş antrenmanlar JSON olarak iner ya da paylaşılır (Aşama 17). Yedek değildir.
   - Yedeği geri yükleme: dosya denetlenir, onayınız alınır, sonra veri tek adımda değiştirilir.
   - Kalıcı depolama durumu (`navigator.storage.persist()`) ve son yedeğin tarihi.
 
@@ -376,6 +377,13 @@ Her aşamanın sonunda uygulama çalışır durumdadır. Aşama doğrulanır, co
 - Listeye girmeyenler: son antrenmanında ilerlenen, tek kaydı olan ya da kaydı olmayan makine. Hiçbiri yoksa kart görünmez (ör. ilk haftalar).
 - Liste ekran açılırken bir kez hesaplanır: antrenman sırasında, değer girildikçe yer değiştirmez; devam eden antrenmanda da görünür. Geçmiş düzenlemede görünmez. Veritabanına bir şey yazılmaz.
 - *Bitti sayılır:* birim testinde sıra (sayı, tarih, ekrandaki sıra), bir hareketin iki makinesinin ayrı sayılması, sayının kartın sayacıyla aynı olması, dışarıda kalanlar (son antrenmanda ilerleme, tek kayıt, başka gün, bitmemiş antrenman) ve bilgi metni; uçtan uca testte kayıtlardan üç hareket makineleriyle doğru sırada ve kartın sayaç metniyle görünüyor, seçili gelmeyen makine de listede, kartların üstünde duruyor, 320 px'te uzun adla taşmıyor, sayfa yenilenince duruyor, ilerlenen hareket sonraki antrenmanda listeden çıkıyor, kaydı olmayan günde ve geçmiş düzenlemede görünmüyor.
+
+**Aşama 17: Tarih aralığını dışa aktarma** (kullanıcının isteği)
+- Amaç: seçilen iki tarih arasındaki antrenman performansını JSON olarak almak (ör. 09/11/2026 – 30/11/2026).
+- Ayarlar'da, "Yedek" kartının altında "Tarih aralığını dışa aktar" kartı: "Başlangıç tarihi" ve "Bitiş tarihi" kutuları, "Aralığı indir" ve tarayıcı destekliyorsa "Paylaş…". İki tarih de zorunludur; başlangıç bitişten sonra olamaz; ileri tarih seçilebilir. Aralıkta bitmiş antrenman yoksa dosya oluşmaz, mesaj çıkar.
+- Dosyaya aralıkta bitmiş antrenmanlar girer: iki gün de dahil, Geçmiş'teki gibi başladığı yerel tarihe göre (gece yarısını geçen antrenman başladığı güne yazılır), eskiden yeniye. Devam eden antrenman ham kutu değerleri taşıdığı için girmez. Kayıtlar hareket ve makine adlarını, birimi, hedefi ve setleri kendisi taşıdığından program eklenmez. Biçim: `{ app, exportedAt, range: { from, to }, sessions }`; dosya adı `antrenmanlar-2026-11-09-2026-11-30.json`.
+- **Yedek değildir (kullanıcıya bildirilen karar):** geri yükleme bütün veriyi dosyadakiyle değiştirdiğinden, bu dosya geri yüklense aralık dışındaki antrenmanlar silinirdi. Bu yüzden dosya `backupVersion` taşımaz (eski sürümler de yedek saymaz) ve geri yüklemede açıklayıcı bir mesajla reddedilir. Tam yedek değiştirilmedi. Son yedek tarihi ve 30 günlük hatırlatma bu dosyayla değişmez.
+- *Bitti sayılır:* birim testinde aralık sınırları (iki gün dahil, gece yarısına yakın kayıtlar, tek gün, boş aralık), sıra, devam eden antrenmanın girmemesi, form denetimi, dosya adı ve dosyanın reddedilmesi; uçtan uca testte form uyarıları ve değerlerin durması, indirilen dosyanın adı ve içeriği, son yedek tarihinin değişmemesi, dosyanın geri yüklenmemesi ve verinin değişmemesi, paylaşım, vazgeçme ve hata, 320 ve 390 px'te sığma.
 
 ## 9. İlk geliştirme görevi: Aşama 1
 Aşama 0 bittikten sonra başlar. Doğrulandıktan sonra durulur ve sonuç size bildirilir.

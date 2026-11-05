@@ -51,8 +51,9 @@ Sınıflar ve kimlikler `tests/e2e.py`'de seçici olarak kullanılır. Birini de
 - Görseldeki "Hareketler", "+ Hareket ekle", "Hareketi düzenle" ve "Hareketi sil" kullanılmaz ([mockups.md → Alınmayanlar](mockups.md#alınmayanlar)).
 
 ## Ayarlar (`js/views/settings.js`)
-- Uygulama adı ve sekmeler → h1 "Ayarlar" → üç kart. Kart başlıklarında simge (`--accent`, süs) ve h2 var; metinler bugünkü hâliyle kalır.
+- Uygulama adı ve sekmeler → h1 "Ayarlar" → dört kart. Kart başlıklarında simge (`--accent`, süs) ve h2 var; metinler bugünkü hâliyle kalır.
 - **Yedek** (indirme simgesi, bulut değil): "Son yedek: …" (`--text`), açıklama (`--muted`), yan yana "Yedeği indir" (ana) ve tarayıcı destekliyorsa "Paylaş…" (ikincil), durum mesajı.
+- **Tarih aralığını dışa aktar** (takvim simgesi): açıklama (`--muted`; yedeğin yerine geçmediğini söyler); "Başlangıç tarihi" ve "Bitiş tarihi" kutuları (`.date-fields`; telefonda alt alta); "Aralığı indir" (ikincil, çünkü sayfanın ana düğmesi "Yedeği indir") ve tarayıcı destekliyorsa "Paylaş…" (`aria-label` "Tarih aralığını paylaş"); mesaj (`#range-message`; uyarı `--danger`, başarı `--ok`). Hangi antrenmanların girdiği veri kuralıdır (CLAUDE.md, `buildRangeExport`).
 - **Yedeği geri yükle** (yükleme ya da geri dönen ok simgesi): açıklama; "Yedek dosyası" etiketi ve dosya seçici; dosya seçilince uyarı kutusunda özet: tarih, antrenman sayısı, "Geri yükle" (tehlikeli) ve "Vazgeç" (ikincil); mesaj.
 - **Kalıcı depolama** (veritabanı simgesi): durum metni; kapalıysa "Kalıcı depolama iste" (ikincil); mesaj.
 - Hiçbir metin ya da simge eşitleme ya da bulut izlenimi vermez; veri yalnızca bu cihazdadır.

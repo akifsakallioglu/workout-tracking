@@ -609,10 +609,45 @@ export function buildBackup(program, sessions, exportedAt) {
   return { app: BACKUP_APP, backupVersion: BACKUP_VERSION, exportedAt, program, sessions };
 }
 
+// Yerel tarih: "2026-09-29" (tarih kutusunun biçimi).
+function localDate(date) {
+  const pad = (number) => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 // "antrenman-yedegi-2026-09-29.json" (yerel tarih)
 export function backupFileName(now = new Date()) {
-  const pad = (number) => String(number).padStart(2, '0');
-  return `antrenman-yedegi-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
+  return `antrenman-yedegi-${localDate(now)}.json`;
+}
+
+// Tarih aralığı formunun denetimi (tarihler "2026-11-09" biçiminde): sorun varsa { error, field }, yoksa
+// null. Tarih ileride olabilir.
+export function dateRangeError(from, to) {
+  if (!from) return { error: to ? 'Başlangıç tarihini seçin.' : 'Başlangıç ve bitiş tarihini seçin.', field: 'from' };
+  if (!to) return { error: 'Bitiş tarihini seçin.', field: 'to' };
+  if (from > to) return { error: 'Başlangıç tarihi bitiş tarihinden sonra olamaz.', field: 'to' };
+  return null;
+}
+
+// Tarih aralığı dosyası: aralıkta (iki gün de dahil; Geçmiş'teki gibi başladığı yerel tarihe göre) bitmiş
+// antrenmanlar, eskiden yeniye. Yedek değildir: programı, aralık dışındaki ve devam eden antrenmanı
+// içermez; backupVersion taşımaz ve geri yüklenmez (backupError).
+export function buildRangeExport(sessions, from, to, exportedAt) {
+  const inRange = ({ startedAt, finishedAt }) => {
+    const day = localDate(new Date(startedAt));
+    return finishedAt && from <= day && day <= to;
+  };
+  return {
+    app: BACKUP_APP,
+    exportedAt,
+    range: { from, to },
+    sessions: sessions.filter(inRange).sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)),
+  };
+}
+
+// "antrenmanlar-2026-11-09-2026-11-30.json"
+export function rangeFileName(from, to) {
+  return `antrenmanlar-${from}-${to}.json`;
 }
 
 // Yedek dosyasının metnini okur ve denetler: sorun yoksa { backup }, varsa { error }.
@@ -639,6 +674,10 @@ export function backupReminder(lastBackupAt, sessions, now = new Date()) {
 
 function backupError(data) {
   if (!isObject(data) || data.app !== BACKUP_APP) return 'Bu dosya bir Antrenman Takibi yedeği değil.';
+  // Tarih aralığı dosyası bütün verileri içermez: geri yüklense aralık dışındaki antrenmanlar silinirdi.
+  if (data.range !== undefined) {
+    return 'Bu dosya tarih aralığıyla dışa aktarılmış; yalnızca o tarihlerin antrenmanlarını içerdiği için geri yüklenemez. Yedek dosyası seçin.';
+  }
   if (!Number.isInteger(data.backupVersion) || data.backupVersion < 1) return 'Bu dosya bir Antrenman Takibi yedeği değil.';
   if (data.backupVersion > BACKUP_VERSION) return 'Bu yedek uygulamanın daha yeni bir sürümüyle alınmış.';
   if (!isDate(data.exportedAt)) return corrupt('yedek tarihi okunamadı');

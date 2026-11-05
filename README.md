@@ -26,6 +26,8 @@ Uygulama ilk açılışta dosyalarını telefona kaydeder; sonraki açılışlar
 
 Veriler yalnızca telefonda durduğu için telefon değişirse, kaybolursa ya da tarayıcı verileri silinirse kaybolur. **Ayarlar → Yedeği indir** (ya da **Paylaş…**) ile yedek alın ve dosyayı Drive gibi başka bir yerde saklayın. Geri yüklemek için **Ayarlar → Yedeği geri yükle**. Son yedekten bu yana 30 günden fazla geçince ana ekranda hatırlatma çıkar.
 
+Belirli tarihler arasındaki antrenmanları JSON olarak almak için **Ayarlar → Tarih aralığını dışa aktar**. Bu dosya yedeğin yerine geçmez: yalnızca o tarihlerin bitmiş antrenmanlarını içerir ve geri yüklenemez.
+
 ## Bilgisayarda çalıştırma
 
 Python 3 yeterlidir; başka kurulum gerekmez.
