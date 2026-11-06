@@ -1,90 +1,87 @@
 // Başlangıç programı: ilk açılışta veritabanına yazılır. Hareketler makinesiz başlar; her hareketin
 // makinelerini (adı ve birimiyle) kullanıcı kendisi ekler. SEED_VERSION artınca kayıtlı program
-// yükseltilir: günler yeni programdan gelir, kullanıcının eklediği makineler korunur.
-export const SEED_VERSION = 3;
+// yükseltilir: günler yeni programdan gelir, kullanıcının eklediği makineler korunur; kullanıcı programı
+// düzenlediyse günleri onun hâlinde kalır. PROGRAM_VERSION, programın tamamen değiştiği (yeni programa
+// geçilen) sürümdür: kayıtlı program bundan eskiyse günleri, düzenlenmiş olsa da yeni programla
+// değiştirilir (upgradeProgram).
+//
+// Program: 12 haftalık kas gelişimi programı (başlangıç 9 Kasım 2026). Haftada iki üst ve iki alt vücut
+// günü: Üst A (pazartesi), Alt A (salı), Üst B (perşembe), Alt B (cuma). Pazar kardiyosu (yürüyüş ve
+// koşu) uygulamada tutulmaz.
+export const SEED_VERSION = 4;
+export const PROGRAM_VERSION = 4;
 
+// Önceki programda (Push, Pull, Legs, Upper, Lower) aynı adla bulunan hareketlerin kimlikleri korunur:
+// kullanıcının onlara eklediği makineler yeni programda da görünür.
 const EXERCISES = {
   'machine-chest-press': 'Machine Chest Press',
-  'cable-fly': 'Cable Fly',
-  'seated-lateral-raise': 'Seated Lateral Raise',
-  'machine-shoulder-press': 'Machine Shoulder Press',
-  'rope-pushdown': 'Rope Pushdown',
-  'overhead-rope-extension': 'Overhead Rope Extension',
-  'lat-pulldown-wide-grip': 'Lat Pulldown (wide grip)',
-  'cable-row': 'Cable Row',
-  'dumbbell-pullover': 'Dumbbell Pullover',
-  'rear-delt-machine': 'Rear Delt Machine',
-  'face-pull': 'Face Pull',
-  'incline-dumbbell-curl': 'Incline Dumbbell Curl',
-  'dumbbell-shrug': 'Dumbbell Shrug',
-  'wrist-curl': 'Wrist Curl',
-  'reverse-curl': 'Reverse Curl',
-  'leg-press': 'Leg Press',
-  'leg-extension': 'Leg Extension',
-  'lying-leg-curl': 'Lying Leg Curl',
-  'hip-thrust': 'Hip Thrust',
-  'standing-calf-raise': 'Standing Calf Raise',
-  'seated-calf-raise': 'Seated Calf Raise',
-  'ab-crunch-machine': 'Ab Crunch Machine',
-  'cable-chop': 'Cable Chop',
-  'reverse-cable-chop': 'Reverse Cable Chop',
+  'chest-supported-row': 'Chest-Supported Row',
   'incline-dumbbell-press': 'Incline Dumbbell Press',
-  'seated-cable-row': 'Seated Cable Row',
+  'neutral-grip-lat-pulldown': 'Neutral-Grip Lat Pulldown',
   'cable-lateral-raise': 'Cable Lateral Raise',
-  'pec-deck': 'Pec Deck',
-  'concentration-curl': 'Concentration Curl',
+  'rope-pushdown': 'Rope Pushdown',
+  'dumbbell-curl': 'Dumbbell Curl',
+  'leg-press': 'Leg Press',
   'romanian-deadlift': 'Romanian Deadlift',
-  'step-up': 'Step-Up',
+  'leg-extension': 'Leg Extension',
   'seated-hamstring-curl': 'Seated Hamstring Curl',
-  hyperextension: 'Hyperextension',
-  'ab-wheel-roll-out': 'Ab Wheel Roll-Out',
+  'standing-calf-raise': 'Standing Calf Raise',
+  'cable-crunch': 'Cable Crunch',
+  'machine-shoulder-press': 'Machine Shoulder Press',
+  'seated-cable-row': 'Seated Cable Row',
+  'pec-deck': 'Pec Deck',
+  'overhead-cable-triceps-extension': 'Overhead Cable Triceps Extension',
+  'dumbbell-hammer-curl': 'Dumbbell Hammer Curl',
+  'barbell-back-squat': 'Barbell Back Squat',
+  'hip-thrust': 'Hip Thrust',
+  'supported-split-squat': 'Supported Split Squat',
+  'cable-pallof-press': 'Cable Pallof Press',
+  // Ekipman doluysa yerine yapılanlar: Chest-Supported Row → Chest-Supported Dumbbell Row, Barbell Back
+  // Squat → Hack Squat, Seated Hamstring Curl → Lying Leg Curl. Programda satırları yoktur; o gün
+  // "+ Hareket ekle" ile eklenir ve kendi adıyla kaydedilir.
+  'chest-supported-dumbbell-row': 'Chest-Supported Dumbbell Row',
+  'hack-squat': 'Hack Squat',
+  'lying-leg-curl': 'Lying Leg Curl',
 };
 
-// [hareket (dönüşümlü satırda iki hareket), set, en az tekrar, en çok tekrar (yoksa en azla aynı)]
+// [hareket (dönüşümlü satırda birden çok hareket), set, en az tekrar, en çok tekrar (yoksa en azla aynı)]
+// Hareketler yapılış sırasıyla. Tekrar aralığının üst sınırı her setin tavanıdır; uygulamada yalnızca o
+// görünür ("3 × 5–8" → "3 × 8").
 const DAYS = [
-  ['push', 'Push', [
-    ['machine-chest-press', 3, 10, 12],
-    ['cable-fly', 3, 12, 15],
-    ['seated-lateral-raise', 4, 15],
-    ['machine-shoulder-press', 3, 10, 12],
-    ['rope-pushdown', 3, 12, 15],
-    ['overhead-rope-extension', 2, 15],
+  ['upper-a', 'Üst A', [
+    ['machine-chest-press', 3, 5, 8],
+    ['chest-supported-row', 3, 6, 10],
+    ['incline-dumbbell-press', 2, 8, 12],
+    ['neutral-grip-lat-pulldown', 3, 8, 12],
+    ['cable-lateral-raise', 3, 10, 15],
+    ['rope-pushdown', 2, 8, 12],
+    ['dumbbell-curl', 2, 8, 12],
   ]],
-  ['pull', 'Pull', [
-    ['lat-pulldown-wide-grip', 3, 10],
-    ['cable-row', 3, 12],
-    ['dumbbell-pullover', 3, 12, 15],
-    ['rear-delt-machine', 3, 15],
-    ['face-pull', 2, 15],
-    ['incline-dumbbell-curl', 3, 12, 15],
-    ['dumbbell-shrug', 3, 12],
-    [['wrist-curl', 'reverse-curl'], 2, 15],
+  ['lower-a', 'Alt A', [
+    ['leg-press', 3, 6, 10],
+    ['romanian-deadlift', 3, 6, 10],
+    ['leg-extension', 2, 10, 15],
+    ['seated-hamstring-curl', 2, 8, 12],
+    ['standing-calf-raise', 3, 8, 15],
+    ['cable-crunch', 2, 10, 15],
   ]],
-  ['legs', 'Legs', [
-    ['leg-press', 4, 12],
-    ['leg-extension', 3, 15],
-    ['lying-leg-curl', 3, 12, 15],
-    ['hip-thrust', 3, 12],
-    ['standing-calf-raise', 4, 15],
-    ['seated-calf-raise', 3, 15],
-    ['ab-crunch-machine', 3, 20],
-    [['cable-chop', 'reverse-cable-chop'], 2, 15],
+  ['upper-b', 'Üst B', [
+    ['incline-dumbbell-press', 3, 8, 12],
+    ['neutral-grip-lat-pulldown', 3, 8, 12],
+    ['machine-shoulder-press', 2, 6, 10],
+    ['seated-cable-row', 3, 8, 12],
+    ['pec-deck', 2, 10, 15],
+    ['cable-lateral-raise', 2, 10, 15],
+    ['overhead-cable-triceps-extension', 2, 10, 15],
+    ['dumbbell-hammer-curl', 2, 8, 12],
   ]],
-  ['upper', 'Upper', [
-    ['incline-dumbbell-press', 3, 10, 12],
-    ['seated-cable-row', 3, 12],
-    ['cable-lateral-raise', 3, 15],
-    ['pec-deck', 3, 12, 15],
-    ['concentration-curl', 3, 12, 15],
-    ['overhead-rope-extension', 3, 12, 15],
-  ]],
-  ['lower', 'Lower', [
-    ['romanian-deadlift', 3, 10],
-    ['step-up', 3, 12],
-    ['seated-hamstring-curl', 3, 12, 15],
-    ['hyperextension', 3, 15],
-    ['standing-calf-raise', 4, 15],
-    ['ab-wheel-roll-out', 3, 12, 15],
+  ['lower-b', 'Alt B', [
+    ['barbell-back-squat', 3, 6, 10],
+    ['hip-thrust', 3, 8, 12],
+    ['supported-split-squat', 2, 8, 12],
+    ['seated-hamstring-curl', 3, 8, 12],
+    ['standing-calf-raise', 3, 8, 15],
+    ['cable-pallof-press', 2, 10, 12],
   ]],
 ];
 

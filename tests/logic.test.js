@@ -77,7 +77,12 @@ import {
   withoutItem,
 } from '../js/logic.js';
 import { put } from '../js/db.js';
-import { program as seed } from '../js/seed.js';
+import { PROGRAM_VERSION as APP_PROGRAM_VERSION, program as appSeed } from '../js/seed.js';
+import { dayImage } from '../js/ui.js';
+// Testlerin programı: önceki program (Push … Lower, dönüşümlü satırlarıyla). Genel kurallar onunla
+// sınanır, gerçek program değişince bu testler değişmez. Uygulamanın başlangıç programı (appSeed) kendi
+// testlerinde sınanır.
+import { program as seed } from './fixture-seed.js';
 
 const KEY = { dayId: 'push', exerciseId: 'rope-pushdown', equipmentId: 'kablo' };
 
@@ -112,35 +117,149 @@ function session({
   };
 }
 
-// ---------------------------------------------------------------- Başlangıç programı
+// ---------------------------------------------------------------- Başlangıç programı (js/seed.js)
 
-test('başlangıç programı: satır sayıları, sıra ve hedefler yapıştırılan programla aynı', () => {
-  const counts = Object.fromEntries(seed.days.map((day) => [day.name, day.items.length]));
-  assertEqual(counts, { Push: 6, Pull: 8, Legs: 8, Upper: 6, Lower: 6 });
-  const push = seed.days[0].items.map((item) => `${itemTitle(item, seed.exercises)} ${formatTarget(item)}`);
-  assertEqual(push, [
-    'Machine Chest Press 3 × 12',
-    'Cable Fly 3 × 15',
-    'Seated Lateral Raise 4 × 15',
-    'Machine Shoulder Press 3 × 12',
-    'Rope Pushdown 3 × 15',
-    'Overhead Rope Extension 2 × 15',
+test('başlangıç programı: Üst A, Alt A, Üst B, Alt B; hareketler belgedeki sırayla ve hedeflerle', () => {
+  assertEqual(appSeed.days.map((day) => [day.id, day.name, day.items.length]), [
+    ['upper-a', 'Üst A', 7],
+    ['lower-a', 'Alt A', 6],
+    ['upper-b', 'Üst B', 8],
+    ['lower-b', 'Alt B', 6],
   ]);
-  const upper = seed.days.find((day) => day.id === 'upper');
-  assertEqual(formatTarget(upper.items.at(-1)), '3 × 15', 'Upper’daki Overhead Rope Extension');
-  const pull = seed.days.find((day) => day.id === 'pull');
-  assertEqual(itemTitle(pull.items.at(-1), seed.exercises), 'Wrist Curl / Reverse Curl');
+  const rows = (dayId) => appSeed.days.find((day) => day.id === dayId).items
+    .map((item) => `${itemTitle(item, appSeed.exercises)} ${item.sets} × ${item.repMin}–${item.repMax}`);
+  assertEqual(rows('upper-a'), [
+    'Machine Chest Press 3 × 5–8',
+    'Chest-Supported Row 3 × 6–10',
+    'Incline Dumbbell Press 2 × 8–12',
+    'Neutral-Grip Lat Pulldown 3 × 8–12',
+    'Cable Lateral Raise 3 × 10–15',
+    'Rope Pushdown 2 × 8–12',
+    'Dumbbell Curl 2 × 8–12',
+  ]);
+  assertEqual(rows('lower-a'), [
+    'Leg Press 3 × 6–10',
+    'Romanian Deadlift 3 × 6–10',
+    'Leg Extension 2 × 10–15',
+    'Seated Hamstring Curl 2 × 8–12',
+    'Standing Calf Raise 3 × 8–15',
+    'Cable Crunch 2 × 10–15',
+  ]);
+  assertEqual(rows('upper-b'), [
+    'Incline Dumbbell Press 3 × 8–12',
+    'Neutral-Grip Lat Pulldown 3 × 8–12',
+    'Machine Shoulder Press 2 × 6–10',
+    'Seated Cable Row 3 × 8–12',
+    'Pec Deck 2 × 10–15',
+    'Cable Lateral Raise 2 × 10–15',
+    'Overhead Cable Triceps Extension 2 × 10–15',
+    'Dumbbell Hammer Curl 2 × 8–12',
+  ]);
+  assertEqual(rows('lower-b'), [
+    'Barbell Back Squat 3 × 6–10',
+    'Hip Thrust 3 × 8–12',
+    'Supported Split Squat 2 × 8–12',
+    'Seated Hamstring Curl 3 × 8–12',
+    'Standing Calf Raise 3 × 8–15',
+    'Cable Pallof Press 2 × 10–12',
+  ]);
+  // Aralık veride durur; hedefte yalnızca üst sınır (her setin tavanı) görünür.
+  assertEqual(formatTarget(appSeed.days[0].items[0]), '3 × 8');
 });
 
-test('başlangıç programı: hareketler makinesiz başlıyor; satırlar var olan hareketlere bağlı', () => {
-  const exercises = Object.entries(seed.exercises);
-  assertEqual(exercises.length, 34);
+test('başlangıç programı: hareketler makinesiz; bir hareket bir günde tek satırda; alternatifler katalogda, satırda değil', () => {
+  const exercises = Object.entries(appSeed.exercises);
+  assertEqual(exercises.length, 25);
   for (const [id, exercise] of exercises) assertEqual(exercise.equipment, [], id);
-  for (const day of seed.days) {
-    for (const item of day.items) {
-      for (const option of item.options) assert(seed.exercises[option], `${day.id}: ${option} katalogda yok`);
+  const inRows = new Set();
+  for (const day of appSeed.days) {
+    const ids = day.items.flatMap((item) => item.options);
+    assertEqual(new Set(ids).size, ids.length, `${day.name}: bir hareket iki satırda`);
+    for (const id of ids) {
+      assert(appSeed.exercises[id], `${day.id}: ${id} katalogda yok`);
+      inRows.add(id);
     }
   }
+  // Ekipman doluysa yapılanlar "+ Hareket ekle" listesinde çıkar; hedefleri formda girilir.
+  const alternatives = exercises.map(([id]) => id).filter((id) => !inRows.has(id));
+  assertEqual(alternatives, ['chest-supported-dumbbell-row', 'hack-squat', 'lying-leg-curl']);
+  assertEqual(programTarget(appSeed, 'hack-squat'), null);
+});
+
+test('başlangıç programı: önceki programla aynı adlı hareketler aynı kimlikte (makineleri yeni programda görünür)', () => {
+  const idByName = Object.fromEntries(Object.entries(appSeed.exercises).map(([id, { name }]) => [name, id]));
+  const shared = Object.entries(seed.exercises).filter(([, { name }]) => idByName[name]);
+  for (const [id, { name }] of shared) assertEqual(idByName[name], id, name);
+  assertEqual(shared.length, 14);
+});
+
+test('yeni programa geçiş: önceki programın günleri, düzenlenmiş olsa da, yeni programla değişiyor', () => {
+  // Telefondaki önceki program (3. sürüm): makineler, bir ad düzeltmesi, eklenen bir hareket ve bir gün.
+  let old = { ...structuredClone(seed), seedVersion: 3 };
+  old = withEquipment(old, 'rope-pushdown', { id: 'eq-kablo', name: 'Kablo', unit: 'kg' });
+  old = withEquipment(old, 'cable-fly', { id: 'eq-fly', name: 'Kablo', unit: 'kg' });
+  old = renamedExercise(old, 'leg-press', 'Leg Press 45°');
+  old = withExercise(old, 'ex-1', 'Cable Curl');
+  old = withDay(old, 'day-1', 'Arms');
+  assertEqual(old.customized, true);
+  const upgraded = upgradeProgram(old, structuredClone(appSeed), new Set(['eq-kablo']), APP_PROGRAM_VERSION);
+  assertEqual(upgraded.seedVersion, 4);
+  assertEqual(upgraded.days, appSeed.days);
+  assertEqual(upgraded.customized, undefined, 'yeni program düzenlenmemiş sayılır');
+  // Hareketler ve makineler kalır: aynı adlı hareketin makinesi yeni programda da görünür.
+  assertEqual(upgraded.exercises['rope-pushdown'].equipment, [{ id: 'eq-kablo', name: 'Kablo', unit: 'kg' }]);
+  assertEqual(upgraded.exercises['cable-fly'].equipment, [{ id: 'eq-fly', name: 'Kablo', unit: 'kg' }]);
+  assertEqual(upgraded.exercises['leg-press'].name, 'Leg Press 45°', 'kullanıcının düzelttiği ad kalır');
+  assertEqual(upgraded.exercises['ex-1'].name, 'Cable Curl');
+  assertEqual(upgraded.exercises['hack-squat'], { name: 'Hack Squat', equipment: [] });
+  assertEqual(Object.keys(upgraded.exercises).length, 34 + 1 + 11, 'önceki katalog, eklenen hareket ve yeni hareketler');
+  // Düzenlenmemiş önceki program da aynı günlere geçer.
+  const plain = upgradeProgram({ ...structuredClone(seed), seedVersion: 3 }, appSeed, new Set(), APP_PROGRAM_VERSION);
+  assertEqual(plain.days, appSeed.days);
+});
+
+test('yeni programdan sonraki küçük değişiklikte düzenlenmiş günler kalıyor; "Programı sıfırla" yeni programa döndürüyor', () => {
+  const custom = { ...withDay(structuredClone(appSeed), 'day-1', 'Kardiyo'), seedVersion: 4 };
+  const newer = { ...structuredClone(appSeed), seedVersion: 5 };
+  const upgraded = upgradeProgram(custom, newer, new Set(), APP_PROGRAM_VERSION);
+  assertEqual(upgraded.days.map((day) => day.id), ['upper-a', 'lower-a', 'upper-b', 'lower-b', 'day-1']);
+  assertEqual([upgraded.seedVersion, upgraded.customized], [5, true]);
+  assertEqual(resetProgram(upgraded, appSeed).days, appSeed.days);
+});
+
+test('3. sürümden önceki varsayılan makineler yeni programda olmayan hareketlerden de kalkıyor', () => {
+  const phase2 = {
+    seedVersion: 2,
+    exercises: {
+      'cable-fly': {
+        name: 'Cable Fly',
+        equipment: [
+          { id: 'cable-fly-kablo', name: 'Kablo', unit: 'kg' },
+          { id: 'eq-kablo-3', name: 'Kablo 3', unit: 'kg' },
+        ],
+      },
+      'face-pull': { name: 'Face Pull', equipment: [{ id: 'face-pull-kablo', name: 'Kablo', unit: 'kg' }] },
+    },
+    days: [],
+  };
+  const upgraded = upgradeProgram(phase2, appSeed, new Set(['face-pull-kablo']), APP_PROGRAM_VERSION);
+  assertEqual(upgraded.exercises['cable-fly'].equipment, [{ id: 'eq-kablo-3', name: 'Kablo 3', unit: 'kg' }]);
+  assertEqual(upgraded.exercises['face-pull'].equipment, [{ id: 'face-pull-kablo', name: 'Kablo', unit: 'kg', archived: true }]);
+  assertEqual(upgraded.days, appSeed.days);
+});
+
+test('yeni programda sıradaki gün: önceki programın son günü programda yok, önce Üst A; sonra program sırası', () => {
+  const old = [session({ id: 'a', date: '2026-11-06T17:00:00.000Z', dayId: 'lower' })];
+  assertEqual(nextDayId(appSeed, old), 'upper-a');
+  assertEqual(nextDayId(appSeed, [...old, session({ id: 'b', date: '2026-11-09T17:00:00.000Z', dayId: 'upper-a' })]), 'lower-a');
+  assertEqual(nextDayId(appSeed, [session({ id: 'c', date: '2026-11-13T17:00:00.000Z', dayId: 'lower-b' })]), 'upper-a');
+});
+
+test('gün görselleri: yeni programın her gününün kendi görseli var ve dosyası uygulamada', async () => {
+  const images = appSeed.days.map((day) => dayImage(day.id));
+  assertEqual(images, ['icons/day-upper.png', 'icons/day-lower.png', 'icons/day-pull.png', 'icons/day-legs.png']);
+  assertEqual(dayImage('day-1'), null, 'sonradan eklenen gün');
+  for (const image of images) assert((await fetch(`../${image}`)).ok, `${image} bulunamadı`);
 });
 
 // ---------------------------------------------------------------- Geçen sefer ve günler

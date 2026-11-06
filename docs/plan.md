@@ -3,6 +3,8 @@
 ## 1. Bağlam
 `workout-tracking` klasörü tamamen boş ve henüz bir git deposu değil. Git kurulu; adınız ve e-postanız ayarlı. Node.js kurulu değil, Python 3.12 kurulu. Yapıştırdığınız program 5 günden oluşuyor: Push, Pull, Legs, Upper ve Lower. Toplam 34 satır var ve her satırın bir set × tekrar hedefi var.
 
+*Aşama 18'de program değişti:* 12 haftalık kas gelişimi programı, haftada iki üst ve iki alt vücut günü (Üst A, Alt A, Üst B, Alt B; 27 satır). Aşağıdaki örnekler önceki programdan kalmıştır; kurallar aynıdır.
+
 Amaç, salonda telefondan kullanacağınız bir antrenman günlüğü. Uygulama küçük aşamalarla kurulur. Her aşama doğrulanır, bir commit ile kaydedilir ve sonra durulur. Commit, kodun o anki hâlinin kaydıdır.
 
 **Verdiğiniz kararlar**
@@ -126,7 +128,7 @@ session = { id, dayId, dayName, startedAt, finishedAt /* devam ederken null */,
 ## 6. Ekranlar (uygulamanın son hâli)
 - **Antrenman (ana ekran):**
   - bitmemiş antrenman varsa "Devam et" kartı
-  - "Sıradaki" günü: son bitirilen günden sonraki gün, program sırasına göre (Push → Pull → Legs → Upper → Lower → Push)
+  - "Sıradaki" günü: son bitirilen günden sonraki gün, program sırasına göre (Üst A → Alt A → Üst B → Alt B → Üst A; Aşama 18'e kadar Push → Pull → Legs → Upper → Lower)
   - tüm günler, en son yapıldıkları tarihle
   - son yedek 30 günden eskiyse hatırlatma
 - **Antrenman ekranı:** üstte kayıt durumu, varsa "En uzun süredir ilerlemediğin hareketler" (en çok üç hareket ve makine; Aşama 16) ve her hareket için bir kart. Soluk yazılar ipucudur:
@@ -164,7 +166,7 @@ session = { id, dayId, dayName, startedAt, finishedAt /* devam ederken null */,
     - **İkinci hareket (isteğe bağlı):** dönüşümlü satırlar için.
     - **Hedef:** set sayısı ve en çok tekrar (en az tekrar kullanıcının isteğiyle kaldırıldı).
     - **Makineler:** ekleme, yeniden adlandırma, arşivleme ve arşivden geri alma.
-  - "Programı sıfırla", yapıştırdığınız programı geri getirir. Geçmiş ve makineler korunur.
+  - "Programı sıfırla", başlangıç programını (Aşama 18'den beri 12 haftalık program) geri getirir. Geçmiş ve makineler korunur.
 - **Ayarlar:**
   - JSON yedeği indirme. Tarayıcı dosya paylaşmayı destekliyorsa ek olarak paylaş düğmesi.
   - Tarih aralığını dışa aktarma: seçilen iki tarih arasındaki bitmiş antrenmanlar JSON olarak iner ya da paylaşılır (Aşama 17). Yedek değildir.
@@ -384,6 +386,17 @@ Her aşamanın sonunda uygulama çalışır durumdadır. Aşama doğrulanır, co
 - Dosyaya aralıkta bitmiş antrenmanlar girer: iki gün de dahil, Geçmiş'teki gibi başladığı yerel tarihe göre (gece yarısını geçen antrenman başladığı güne yazılır), eskiden yeniye. Devam eden antrenman ham kutu değerleri taşıdığı için girmez. Kayıtlar hareket ve makine adlarını, birimi, hedefi ve setleri kendisi taşıdığından program eklenmez. Biçim: `{ app, exportedAt, range: { from, to }, sessions }`; dosya adı `antrenmanlar-2026-11-09-2026-11-30.json`.
 - **Yedek değildir (kullanıcıya bildirilen karar):** geri yükleme bütün veriyi dosyadakiyle değiştirdiğinden, bu dosya geri yüklense aralık dışındaki antrenmanlar silinirdi. Bu yüzden dosya `backupVersion` taşımaz (eski sürümler de yedek saymaz) ve geri yüklemede açıklayıcı bir mesajla reddedilir. Tam yedek değiştirilmedi. Son yedek tarihi ve 30 günlük hatırlatma bu dosyayla değişmez.
 - *Bitti sayılır:* birim testinde aralık sınırları (iki gün dahil, gece yarısına yakın kayıtlar, tek gün, boş aralık), sıra, devam eden antrenmanın girmemesi, form denetimi, dosya adı ve dosyanın reddedilmesi; uçtan uca testte form uyarıları ve değerlerin durması, indirilen dosyanın adı ve içeriği, son yedek tarihinin değişmemesi, dosyanın geri yüklenmemesi ve verinin değişmemesi, paylaşım, vazgeçme ve hata, 320 ve 390 px'te sığma.
+
+**Aşama 18: Yeni program — Üst A, Alt A, Üst B, Alt B** (kullanıcının isteği)
+- Kullanıcı yeni programa geçti (`12-haftalik-antrenman-programi.docx`, başlangıç 9 Kasım 2026): Push, Pull, Legs, Upper ve Lower yerine haftada iki üst ve iki alt vücut günü. Başlangıç programı bu programla değişti (`SEED_VERSION` 4): Üst A (7 hareket), Alt A (6), Üst B (8), Alt B (6); günlerin sırası haftadaki sıra (pazartesi, salı, perşembe, cuma). Hareketler belgedeki sırayla; hedeflerde aralığın üst sınırı her setin tavanıdır ve uygulamada yalnızca o görünür ("3 × 5–8" → "3 × 8").
+- **Telefondaki program kendiliğinden yeni programa geçer** (kullanıcının isteğine göre verilen karar): önceki program düzenlenmiş olsa da günleri yeni programla değişir ve "düzenlendi" işareti kalkar; çünkü düzenlemeler artık kullanılmayan programındı. Bunun için `PROGRAM_VERSION` geldi: programın tamamen değiştiği sürüm. Ondan sonraki küçük düzeltmelerde (yalnızca `SEED_VERSION` artar) düzenlenmiş günler eskisi gibi korunur.
+- **Korunanlar:** kayıtlar, hareketler (adları dahil) ve makineler. Önceki programla aynı adlı 14 hareketin kimliği aynı kaldığı için makineleri yeni günlerde de seçilebilir; geçmişin anahtarı gün olduğundan yeni günlerde "Geçen sefer" ve sayaç boş başlar (belge de her günün ayrı karşılaştırılmasını istiyor). Önceki günlerin kayıtları Geçmiş'te durur, İlerleme'de "Programda olmayan" altında görünür.
+- **Devam eden antrenman:** geçiş sırasında önceki programın bir antrenmanı devam ediyorsa başladığı hâliyle açılır ve bitirilir; günü programda olmasa da kayıttaki günle açılır (önceden ana sayfaya geri dönüyordu).
+- **Ekipman doluysa yapılanlar** (Chest-Supported Dumbbell Row, Hack Squat, Lying Leg Curl) katalogdadır ama satırları yoktur: o gün "+ Hareket ekle" ile eklenir ve belgedeki gibi kendi adıyla kaydedilir.
+- **Gün görselleri:** her yeni günün kendi görseli var; kullanıcının görselleri yeni günlere eşlendi: Üst A çapraz dambıllar (`upper`), Alt A kettlebell (`lower`), Üst B lat barı (`pull`), Alt B squat sehpası (`legs`). Dambıl görseli (`push`) şimdilik kullanılmıyor.
+- **Uygulamada tutulmayanlar:** pazar kardiyosu (yürüyüş ve koşu), dinlenme süresi, son setin RIR değeri ve makine ayarı. Belge bunları kontrol notunda ayrıca yazmayı öngörüyor.
+- **Testler gerçek programdan ayrıldı:** testlerin programı `tests/fixture-seed.js` (önceki program). Birim testleri genel kuralları onunla sınar; uçtan uca akışların çoğu uygulamanın bu programla açılan kopyasında çalışır. Gerçek program kendi testlerinde sınanır. 12. haftada yeni blok gelince yalnızca bunlar değişir.
+- *Bitti sayılır:* birim testinde günler, sıra, hedefler ve aralıklar belgedekiyle aynı; aynı adlı hareketlerin kimliği aynı; alternatifler katalogda ama satırda değil; önceki program (düzenlenmiş de) yeni günlere geçiyor, makineler, adlar ve eklenen hareketler kalıyor; sonraki küçük sürümde düzenlenmiş günler kalıyor; eski varsayılan makineler yeni programda olmayan hareketlerden de kalkıyor; sıradaki gün önce Üst A; gün görselleri var. Uçtan uca testte ana sayfa, dört günün kartları ve hedefleri, görsel, "+ Hareket ekle" listesi, 320 px'te taşma; önceki programın verisinden geçişte günler değişiyor, devam eden antrenman açılıp bitiriliyor, makineler yeni günde seçili, eski kayıtlar İlerleme ve Geçmiş'te duruyor.
 
 ## 9. İlk geliştirme görevi: Aşama 1
 Aşama 0 bittikten sonra başlar. Doğrulandıktan sonra durulur ve sonuç size bildirilir.

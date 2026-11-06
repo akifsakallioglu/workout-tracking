@@ -317,24 +317,29 @@ export function equipmentInUse(sessions) {
   return used;
 }
 
-// Kayıtlı program, başlangıç programının eski bir sürümündense yükseltilir: günler yeni
-// programdan gelir, eksik hareketler eklenir, kullanıcının eklediği makineler ("eq-" ile başlar)
-// korunur. 3. sürümden önceki başlangıç programı her harekete varsayılan bir makine koyuyordu;
-// bunlar kaldırılır, kaydı olanlar ise silinmeden arşivlenir. Sürüm güncelse program olduğu gibi döner.
-export function upgradeProgram(stored, seed, used = new Set()) {
+// Kayıtlı program, başlangıç programının eski bir sürümündense yükseltilir: eksik hareketler eklenir,
+// kayıtlı hareketler ve kullanıcının eklediği makineler ("eq-" ile başlar) korunur. Günler yeni
+// programdan gelir; kullanıcı programı düzenlediyse (customized) günler onun hâlinde kalır. Ancak
+// programVersion'dan (yeni programa geçilen sürüm, seed.js PROGRAM_VERSION) eski bir program düzenlenmiş
+// olsa da yeni programla değiştirilir ve "düzenlendi" işareti kalkar: düzenlemeler artık kullanılmayan
+// programındı. Eski günlerin kayıtları durur. 3. sürümden önceki başlangıç programı her harekete
+// varsayılan bir makine koyuyordu; bunlar kaldırılır, kaydı olanlar ise silinmeden arşivlenir. Sürüm
+// güncelse program olduğu gibi döner.
+export function upgradeProgram(stored, seed, used = new Set(), programVersion = 0) {
   const version = stored.seedVersion ?? 1;
   if (version >= seed.seedVersion) return stored;
   const withoutDefaults = (equipment) => {
     if (version >= 3 || equipment.id.startsWith('eq-')) return [equipment];
     return used.has(equipment.id) ? [{ ...equipment, archived: true }] : [];
   };
-  const exercises = { ...stored.exercises };
-  for (const [id, exercise] of Object.entries(seed.exercises)) {
-    const existing = stored.exercises[id];
-    exercises[id] = existing ? { ...existing, equipment: existing.equipment.flatMap(withoutDefaults) } : exercise;
-  }
-  // Kullanıcı programı düzenlediyse (customized) günler onun hâlinde kalır.
-  return { ...stored, seedVersion: seed.seedVersion, exercises, days: stored.customized ? stored.days : seed.days };
+  // Varsayılan makineler yeni programda olmayan hareketlerden de kalkar.
+  const exercises = Object.fromEntries(Object.entries(stored.exercises).map(
+    ([id, exercise]) => [id, { ...exercise, equipment: exercise.equipment.flatMap(withoutDefaults) }],
+  ));
+  for (const [id, exercise] of Object.entries(seed.exercises)) exercises[id] ??= exercise;
+  const { customized, ...rest } = stored;
+  if (customized && version >= programVersion) return { ...stored, seedVersion: seed.seedVersion, exercises };
+  return { ...rest, seedVersion: seed.seedVersion, exercises, days: seed.days };
 }
 
 // Yeni makinenin adı ve birimi için denetim; sorun yoksa boş metin. Birimi kullanıcı seçer:

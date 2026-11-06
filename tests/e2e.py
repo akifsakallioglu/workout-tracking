@@ -8,6 +8,11 @@ boyutunda (390×844) kullanır. Her akış temiz bir tarayıcı profiliyle (boş
 veritabanı) başlar; akıştaki adımlar sırayla aynı sayfada çalışır ve bir adım
 başarısız olursa sonrakiler atlanır. Ekran görüntüleri tests/artifacts/
 klasörüne kaydedilir; bu klasör git'e eklenmez.
+
+Akışların çoğu uygulamanın test programıyla (tests/fixture-seed.js: önceki
+program, Push … Lower) açılan bir kopyasında çalışır (run.base_url); gerçek
+program değişince bu akışlar değişmez. Uygulamanın kendisi (gerçek başlangıç
+programı js/seed.js ve birim testleri) run.real_url'dedir.
 """
 import json
 import re
@@ -24,6 +29,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 ARTIFACTS = ROOT / "tests" / "artifacts"
+FIXTURE_SEED = ROOT / "tests" / "fixture-seed.js"  # test programı; kopyada js/seed.js'in yerine geçer
 PHONE = {"width": 390, "height": 844}
 
 sys.path.insert(0, str(ROOT))
@@ -167,9 +173,10 @@ TODAY_SCRIPT = "new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short
 
 
 class Runner:
-    def __init__(self, browser, base_url):
+    def __init__(self, browser, base_url, real_url):
         self.browser = browser
-        self.base_url = base_url
+        self.base_url = base_url  # uygulamanın test programıyla açılan kopyası (copy_app)
+        self.real_url = real_url  # uygulamanın kendisi: gerçek başlangıç programı ve birim testleri
         self.passed = 0
         self.failed = []
         self.skipped = 0
@@ -303,7 +310,7 @@ def workout_message(page):
 
 def infrastructure_steps(run):
     def unit_tests_pass(page):
-        page.goto(run.base_url + "/tests/index.html")
+        page.goto(run.real_url + "/tests/index.html")
         page.wait_for_selector("body[data-done='true']", timeout=10_000)
         summary = page.text_content("#summary")
         failures = page.locator("#results .fail").all_text_contents()
@@ -312,21 +319,21 @@ def infrastructure_steps(run):
 
     def hidden_files_not_served(page):
         try:
-            urllib.request.urlopen(run.base_url + "/.gitignore")
+            urllib.request.urlopen(run.real_url + "/.gitignore")
         except urllib.error.HTTPError as error:
             assert error.code == 404, f"Beklenen 404, gelen {error.code}"
         else:
             raise AssertionError("Gizli dosya sunuldu: /.gitignore")
 
     def service_worker_lists_all_files(page):
-        text = urllib.request.urlopen(run.base_url + "/sw.js").read().decode("utf-8")
+        text = urllib.request.urlopen(run.real_url + "/sw.js").read().decode("utf-8")
         listed = set(re.findall(r"^\s+'([^']+)',$", text, re.MULTILINE))
         app_files = [*ROOT.glob("css/*.css"), *ROOT.glob("js/**/*.js"), *ROOT.glob("icons/*")]
         expected = {"./", "index.html", "manifest.webmanifest"} | {path.relative_to(ROOT).as_posix() for path in app_files}
         expected -= {"icons/icon-source.png"}  # yalnızca simgeleri üretmek için kaynak
         assert listed == expected, f"sw.js listesi eksik ya da fazla: eksik {expected - listed}, fazla {listed - expected}"
         for file in listed - {"./"}:
-            assert urllib.request.urlopen(f"{run.base_url}/{file}").status == 200, file
+            assert urllib.request.urlopen(f"{run.real_url}/{file}").status == 200, file
         return f"{len(listed)} dosya"
 
     return [
@@ -2910,11 +2917,16 @@ def update_steps(base_url, app_copy):
     ]
 
 
+# Uygulamanın test programıyla açılan kopyası: js/seed.js yerine tests/fixture-seed.js. Veritabanını
+# uygulamadan önce kuran akışlar için tests/blank.html de kopyalanır.
 def copy_app(target):
     for name in ("index.html", "manifest.webmanifest", "sw.js"):
         shutil.copy2(ROOT / name, target / name)
     for folder in ("css", "js", "icons"):
         shutil.copytree(ROOT / folder, target / folder)
+    shutil.copy2(FIXTURE_SEED, target / "js" / "seed.js")
+    (target / "tests").mkdir()
+    shutil.copy2(ROOT / "tests" / "blank.html", target / "tests" / "blank.html")
 
 
 # ---------------------------------------------------------------- Günler, makineler, dönüşümlü satır
@@ -3218,6 +3230,258 @@ def upgrade_resilience_steps(run):
     ]
 
 
+# ---------------------------------------------------------------- Başlangıç programı (js/seed.js)
+
+# Uygulamanın gerçek başlangıç programı: gün kimliği → (ad, [(hareket, hedef)]). Bu akışlar uygulamanın
+# kendisinde çalışır (run.real_url); diğer akışlar test programıyla.
+START_PROGRAM = {
+    "upper-a": ("Üst A", [
+        ("Machine Chest Press", "3 × 8"),
+        ("Chest-Supported Row", "3 × 10"),
+        ("Incline Dumbbell Press", "2 × 12"),
+        ("Neutral-Grip Lat Pulldown", "3 × 12"),
+        ("Cable Lateral Raise", "3 × 15"),
+        ("Rope Pushdown", "2 × 12"),
+        ("Dumbbell Curl", "2 × 12"),
+    ]),
+    "lower-a": ("Alt A", [
+        ("Leg Press", "3 × 10"),
+        ("Romanian Deadlift", "3 × 10"),
+        ("Leg Extension", "2 × 15"),
+        ("Seated Hamstring Curl", "2 × 12"),
+        ("Standing Calf Raise", "3 × 15"),
+        ("Cable Crunch", "2 × 15"),
+    ]),
+    "upper-b": ("Üst B", [
+        ("Incline Dumbbell Press", "3 × 12"),
+        ("Neutral-Grip Lat Pulldown", "3 × 12"),
+        ("Machine Shoulder Press", "2 × 10"),
+        ("Seated Cable Row", "3 × 12"),
+        ("Pec Deck", "2 × 15"),
+        ("Cable Lateral Raise", "2 × 15"),
+        ("Overhead Cable Triceps Extension", "2 × 15"),
+        ("Dumbbell Hammer Curl", "2 × 12"),
+    ]),
+    "lower-b": ("Alt B", [
+        ("Barbell Back Squat", "3 × 10"),
+        ("Hip Thrust", "3 × 12"),
+        ("Supported Split Squat", "2 × 12"),
+        ("Seated Hamstring Curl", "3 × 12"),
+        ("Standing Calf Raise", "3 × 15"),
+        ("Cable Pallof Press", "2 × 12"),
+    ]),
+}
+
+
+def start_program_steps(run):
+    def home_screen(page):
+        page.goto(run.real_url + "/")
+        expect(page.locator("#next-title")).to_have_text("Üst A")
+        expect(page.locator(".day-name")).to_have_text([name for name, _ in START_PROGRAM.values()])
+        expect(page.locator(".days .muted")).to_have_text(
+            [f"{len(rows)} hareket · henüz yapılmadı" for _, rows in START_PROGRAM.values()])
+        image = page.locator(".next img.day-art")
+        expect(image).to_have_attribute("src", "icons/day-upper.png")
+        expect(image).to_have_attribute("alt", "")
+        page.wait_for_function("() => document.querySelector('.next img.day-art').naturalWidth === 264")
+        page.screenshot(path=str(ARTIFACTS / "asama18-ana-sayfa.png"), full_page=True)
+
+    def days_in_order(page):
+        for day_id, (name, rows) in START_PROGRAM.items():
+            open_day(page, day_id, name)
+            expect(page.locator("[data-card] h2")).to_have_text([title for title, _ in rows])
+            expect(page.locator("[data-card] .target")).to_have_text([f"Hedef {target}" for _, target in rows])
+            expect(page.locator("[data-card] .no-machine")).to_have_count(len(rows))
+            if day_id == "upper-b":
+                page.screenshot(path=str(ARTIFACTS / "asama18-ust-b.png"), full_page=True)
+            go_home(page)
+        return f"{sum(len(rows) for _, rows in START_PROGRAM.values())} satır"
+
+    def alternatives_in_add_exercise(page):
+        open_day(page, "lower-b", "Alt B")
+        page.get_by_role("button", name="+ Hareket ekle").click()
+        options = page.locator("#extra-exercise option").all_text_contents()
+        for name in ("Chest-Supported Dumbbell Row", "Hack Squat", "Lying Leg Curl"):
+            assert name in options, f"{name} listede yok: {options}"
+        assert "Barbell Back Squat" not in options, "Bu antrenmandaki hareket listede olmamalı"
+        page.locator("#extra-exercise").select_option(label="Hack Squat")
+        expect(page.locator("#extra-sets")).to_have_value("3")
+        expect(page.locator("#extra-repMax")).to_have_value("")  # programda satırı yok: hedef formda girilir
+        page.get_by_role("button", name="Vazgeç").click()
+        go_home(page)
+
+    def fits_phone_widths(page):
+        # En uzun hareket adı uzun bir makine adıyla.
+        page.goto(run.real_url + "/#/antrenman/upper-b")
+        add_machine(card(page, "Overhead Cable Triceps Extension"), "Kablo makinesi uzun adlı bir istasyon 12", "kg")
+        problems = []
+
+        def check(label):
+            overflow = page.evaluate(OVERFLOW_SCRIPT)
+            small = page.evaluate(SMALL_TARGETS_SCRIPT)
+            if overflow["page"] > 0 or overflow["tabs"] > 0:
+                problems.append(f"320 px, {label}: yatay taşma {overflow}")
+            if small:
+                problems.append(f"320 px, {label}: 44 px'ten küçük dokunma alanı {small}")
+
+        page.set_viewport_size({"width": 320, "height": 844})
+        page.goto(run.real_url + "/#/")
+        expect(page.locator("#next-title")).to_have_text("Üst A")
+        check("ana sayfa")
+        page.screenshot(path=str(ARTIFACTS / "asama18-ana-sayfa-320.png"), full_page=True)
+        for day_id, (name, _) in START_PROGRAM.items():
+            page.goto(f"{run.real_url}/#/antrenman/{day_id}")
+            expect(page.locator(".topbar h1")).to_have_text(name)
+            check(name)
+            if day_id == "upper-b":
+                page.screenshot(path=str(ARTIFACTS / "asama18-ust-b-320.png"), full_page=True)
+        page.get_by_role("button", name="+ Hareket ekle").click()
+        page.locator("#extra-exercise").select_option(label="Chest-Supported Dumbbell Row")
+        check("Alt B, hareket ekleme formu")
+        page.set_viewport_size(PHONE)
+        assert not problems, "\n".join(problems)
+        return "ana sayfa ve 4 gün, 320 px"
+
+    return [
+        ("Ana sayfa: Sıradaki Üst A ve görseli; 4 gün ve hareket sayıları", home_screen),
+        ("Her günün hareketleri belgedeki sırayla ve hedefleriyle; makinesiz başlıyor", days_in_order),
+        ("Ekipman doluysa yapılan hareketler '+ Hareket ekle' listesinde", alternatives_in_add_exercise),
+        ("Uzun hareket ve makine adlarıyla 320 px'te taşma yok; dokunma alanları en az 44 px", fits_phone_widths),
+    ]
+
+
+# ---------------------------------------------------------------- Önceki programdan yeni programa geçiş
+
+def program_switch_steps(run):
+    def entry(exercise_id, name, equipment_id, equipment_name, set_list, target):
+        sets, rep_min, rep_max = target
+        return {
+            "exerciseId": exercise_id,
+            "equipmentId": equipment_id,
+            "name": name,
+            "equipmentName": equipment_name,
+            "unit": "kg",
+            "options": [exercise_id],
+            "target": {"sets": sets, "repMin": rep_min, "repMax": rep_max},
+            "sets": [{"weight": weight, "reps": count} for weight, count in set_list],
+        }
+
+    def install_old_data(page):
+        # Telefondaki önceki program (3. sürüm, düzenlenmiş: bir gün eklenmiş) ve makineleri; bitmiş bir Push
+        # antrenmanı ve devam eden bir Lower antrenmanı.
+        page.goto(run.real_url + "/tests/blank.html")
+        program = page.evaluate("import('/tests/fixture-seed.js').then((module) => module.program)")
+        assert program["seedVersion"] == 3, program["seedVersion"]
+        program.update(key="program", customized=True)
+        program["days"].append({"id": "day-arms", "name": "Arms", "items": []})
+        machines = {"rope-pushdown": ("eq-kablo", "Kablo"), "cable-fly": ("eq-fly", "Kablo"), "romanian-deadlift": ("eq-bar", "Bar")}
+        for exercise_id, (equipment_id, name) in machines.items():
+            program["exercises"][exercise_id]["equipment"] = [{"id": equipment_id, "name": name, "unit": "kg"}]
+        push = {
+            "id": "push-eski",
+            "dayId": "push",
+            "dayName": "Push",
+            "startedAt": iso_at(3),
+            "finishedAt": iso_at(3, 60),
+            "entries": [
+                entry("rope-pushdown", "Rope Pushdown", "eq-kablo", "Kablo", [(50, 12), (50, 11), (50, 10)], (3, 12, 15)),
+                entry("cable-fly", "Cable Fly", "eq-fly", "Kablo", [(20, 15), (20, 13), (20, 12)], (3, 12, 15)),
+            ],
+        }
+        lower = {
+            "id": "lower-devam",
+            "dayId": "lower",
+            "dayName": "Lower",
+            "startedAt": iso_at(0, -30),
+            "finishedAt": None,
+            "entries": [],
+            "draft": {"cards": [
+                {
+                    "item": {"id": "lower-romanian-deadlift", "options": ["romanian-deadlift"], "sets": 3, "repMin": 10, "repMax": 10},
+                    "exerciseId": "romanian-deadlift",
+                    "equipmentId": "eq-bar",
+                    "weight": "60",
+                    "reps": ["10", "9", ""],
+                },
+                {
+                    "item": {"id": "lower-step-up", "options": ["step-up"], "sets": 3, "repMin": 12, "repMax": 12},
+                    "exerciseId": "step-up",
+                    "equipmentId": None,
+                    "weight": "",
+                    "reps": ["", "", ""],
+                },
+            ]},
+        }
+        page.evaluate(PHASE1_DATABASE_SCRIPT, {"program": program, "sessions": [push, lower]})
+
+    def days_replaced(page):
+        install_old_data(page)
+        page.goto(run.real_url + "/")
+        expect(page.locator("#resume-title")).to_have_text("Lower")
+        expect(page.locator("#next-title")).to_have_text("Üst A")
+        expect(page.locator(".day-name")).to_have_text(["Üst A", "Alt A", "Üst B", "Alt B"])
+        saved = stored_program(page)
+        assert saved["seedVersion"] == 4, saved["seedVersion"]
+        assert [day["id"] for day in saved["days"]] == ["upper-a", "lower-a", "upper-b", "lower-b"], saved["days"]
+        assert "customized" not in saved, "Yeni program düzenlenmemiş sayılmalı"
+        assert saved["exercises"]["cable-fly"]["equipment"] == [{"id": "eq-fly", "name": "Kablo", "unit": "kg"}], \
+            "Önceki programın hareketleri ve makineleri katalogda kalmalı"
+        assert len(sessions(page)) == 2, "Kayıtlar silinmemeli"
+        page.screenshot(path=str(ARTIFACTS / "asama18-gecis-ana-sayfa.png"), full_page=True)
+
+    def resume_old_workout(page):
+        page.get_by_role("link", name="Devam et").click()
+        expect(page.locator(".topbar h1")).to_have_text("Lower")
+        deadlift = card(page, "Romanian Deadlift")
+        expect(radio(deadlift, "Bar · kg")).to_be_checked()
+        expect(weight_input(deadlift)).to_have_value("60")
+        expect(reps(deadlift, 2)).to_have_value("9")
+        finish(page)
+        expect(page.locator("#flash")).to_have_text("Lower antrenmanı kaydedildi ✓")
+        expect(page.locator("#resume-title")).to_have_count(0)
+        expect(page.locator("#next-title")).to_have_text("Üst A")
+        finished = next(session for session in sessions(page) if session["id"] == "lower-devam")
+        assert finished["finishedAt"] and finished["dayName"] == "Lower", finished
+        assert [item["exerciseId"] for item in finished["entries"]] == ["romanian-deadlift"], finished["entries"]
+
+    def machines_carry_over(page):
+        open_day(page, "upper-a", "Üst A")
+        rope = card(page, "Rope Pushdown")
+        assert machine_names(rope) == ["Kablo · kg"], machine_names(rope)
+        expect(radio(rope, "Kablo · kg")).to_be_checked()
+        expect(last_time(rope)).to_have_text("Bu makinede önceki kayıt yok")  # Push'taki kayıt Üst A'ya karışmaz
+        expect(card(page, "Machine Chest Press").locator(".no-machine")).to_have_count(1)
+        go_home(page)
+        open_day(page, "lower-a", "Alt A")
+        assert machine_names(card(page, "Romanian Deadlift")) == ["Bar · kg"]
+        expect(last_time(card(page, "Romanian Deadlift"))).to_have_text("Bu makinede önceki kayıt yok")
+        go_home(page)
+
+    def old_records_kept(page):
+        page.get_by_role("link", name="İlerleme").click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("İlerleme")
+        expect(page.locator(".section-title")).to_have_text(["Programda olmayan"])
+        expect(page.locator(".days .day .day-name")).to_have_text(["Romanian Deadlift", "Cable Fly", "Rope Pushdown"])
+        expect(page.locator(".days .day .muted").first).to_contain_text("Lower · 1 antrenman")
+        page.get_by_role("link", name="Geçmiş").click()
+        expect(history_rows(page).locator(".day-name")).to_have_text(["Lower", "Push"])
+        history_rows(page).nth(1).click()
+        page.get_by_role("link", name="Düzenle").click()
+        # Günü programda olmayan kayıt: yalnızca kayıttaki hareketler, boş kart yok.
+        expect(page.locator("[data-card] h2")).to_have_text(["Rope Pushdown", "Cable Fly"])
+        page.get_by_role("link", name="← Vazgeç").click()
+        expect(page.get_by_role("heading", level=1)).to_contain_text("Push · ")
+
+    return [
+        ("Önceki program (düzenlenmiş olsa da) yeni programa geçiyor; kayıtlar, hareketler ve makineler kalıyor",
+         days_replaced),
+        ("Önceki programın devam eden antrenmanı açılıyor ve bitiriliyor; sonra sıradaki Üst A", resume_old_workout),
+        ("Aynı adlı hareketin makinesi yeni günde seçili; önceki günün kaydı karışmıyor", machines_carry_over),
+        ("Önceki programın kayıtları İlerleme'de 'Programda olmayan' altında; Geçmiş'te düzenlenebiliyor",
+         old_records_kept),
+    ]
+
+
 # ---------------------------------------------------------------- Aynı anda iki pencere
 
 INSTANCE_PAUSED = "Uygulama başka bir pencerede açık"
@@ -3329,11 +3593,11 @@ def design_steps(run):
         expect(page.get_by_role("link", name="← Ana Sayfa")).to_be_visible()
         go_home(page)
 
-    def next_card_shows_day_image(page):
-        image = page.locator(".next img.day-art")
-        expect(image).to_have_attribute("src", "icons/day-push.png")
-        expect(image).to_have_attribute("alt", "")
-        page.wait_for_function("() => document.querySelector('.next img.day-art').naturalWidth === 264")
+    def next_card_without_day_image(page):
+        # Test programının günlerinde görsel yok (sonradan eklenen günler gibi); başlangıç programının
+        # görselleri "Başlangıç programı" akışında sınanır.
+        expect(page.locator("#next-title")).to_have_text("Push")
+        expect(page.locator(".next img.day-art")).to_have_count(0)
         expect(page.locator(".days .day .icon")).to_have_count(5)  # her günün sağında ok
 
     def keyboard_focus_visible(page):
@@ -3478,7 +3742,7 @@ def design_steps(run):
         ("Yalnızca koyu tema: telefon açık temadayken de zemin antrasit", dark_theme_only),
         ("Sekmeler açık ekranı gösteriyor; bilinmeyen adreste Ana Sayfa seçili", tabs_mark_open_screen),
         ("Alt ekranlarda sekme yok, \"← Ana Sayfa\" var", sub_screens_have_back_links),
-        ("Sıradaki kartında günün görseli; gün listesinde oklar", next_card_shows_day_image),
+        ("Görseli olmayan günde Sıradaki kartı görselsiz; gün listesinde oklar", next_card_without_day_image),
         ("Klavyeyle ilk odak sekmede ve odak halkası görünüyor", keyboard_focus_visible),
         ("Ana ekranlar 390 ve 320 px'te taşmıyor; dokunma alanları en az 44 px", fits_phone_widths),
         ("Alt ekranlar ve formlar da 390 ve 320 px'te taşmıyor; dokunma alanları en az 44 px", sub_screens_fit_phone_widths),
@@ -3656,20 +3920,27 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    server = make_server(port=0, quiet=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base_url = f"http://127.0.0.1:{server.server_address[1]}"
-    # Güncelleme testi için uygulamanın geçici bir kopyası ayrı bir sunucuda: sw.js orada değiştirilir.
+    def serve(directory):
+        server = make_server(port=0, quiet=True, directory=directory)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+    server, real_url = serve(ROOT)
+    # Akışların çoğu uygulamanın test programıyla açılan kopyasında çalışır (copy_app).
+    test_copy = Path(tempfile.mkdtemp(prefix="antrenman-test-"))
+    copy_app(test_copy)
+    test_server, base_url = serve(test_copy)
+    # Güncelleme testi için ayrı bir kopya ve sunucu: sw.js orada değiştirilir.
     app_copy = Path(tempfile.mkdtemp(prefix="antrenman-kopya-"))
     copy_app(app_copy)
-    copy_server = make_server(port=0, quiet=True, directory=app_copy)
-    threading.Thread(target=copy_server.serve_forever, daemon=True).start()
-    copy_url = f"http://127.0.0.1:{copy_server.server_address[1]}"
+    copy_server, copy_url = serve(app_copy)
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="chrome")
-            run = Runner(browser, base_url)
+            run = Runner(browser, base_url, real_url)
             run.flow("Altyapı", infrastructure_steps(run))
+            run.flow("Başlangıç programı: Üst A, Alt A, Üst B, Alt B", start_program_steps(run))
+            run.flow("Önceki programdan yeni programa geçiş", program_switch_steps(run))
             run.flow("Ana ekran ve program", program_steps(run))
             run.flow("Tasarım: sekmeler, ana sayfa, telefon ekranı", design_steps(run))
             run.flow("Uygulama gibi geçmiş ve kaydırma", history_and_swipe_steps(run), has_touch=True)
@@ -3699,10 +3970,11 @@ def main():
             run.flow("Aynı anda iki pencere", instance_steps(run))
             browser.close()
     finally:
-        for running in (server, copy_server):
+        for running in (server, test_server, copy_server):
             running.shutdown()
             running.server_close()
-        shutil.rmtree(app_copy, ignore_errors=True)
+        for folder in (test_copy, app_copy):
+            shutil.rmtree(folder, ignore_errors=True)
 
     total = run.passed + len(run.failed) + run.skipped
     print(f"\n{run.passed}/{total} adım geçti", end="")

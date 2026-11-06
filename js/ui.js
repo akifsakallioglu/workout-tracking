@@ -72,10 +72,17 @@ export function linkItem(href, titleHtml, metaHtml, leadHtml = '') {
     </li>`;
 }
 
-// Başlangıç programındaki günlerin görselleri, gün kimliğine göre (gün adı değişse de kalır).
-// Sonradan eklenen günlerde görsel yoktur. Dosyalar tools/render_day_images.py ile üretilir.
-const DAY_IMAGES = new Set(['push', 'pull', 'legs', 'upper', 'lower']);
+// Başlangıç programındaki günlerin görselleri, gün kimliğine göre (gün adı değişse de kalır); her günün
+// kendi görseli var. Görsellerin adları önceki programın günlerinden gelir (icons/day-<ad>.png; push.png
+// şu an kullanılmıyor). Sonradan eklenen günlerde görsel yoktur. Dosyalar tools/render_day_images.py ile
+// üretilir.
+const DAY_IMAGES = {
+  'upper-a': 'upper', // Üst A: çapraz dambıllar
+  'lower-a': 'lower', // Alt A: kettlebell
+  'upper-b': 'pull', // Üst B: lat pulldown barı
+  'lower-b': 'legs', // Alt B: squat sehpası ve bar
+};
 
 export function dayImage(dayId) {
-  return DAY_IMAGES.has(dayId) ? `icons/day-${dayId}.png` : null;
+  return Object.hasOwn(DAY_IMAGES, dayId) ? `icons/day-${DAY_IMAGES[dayId]}.png` : null;
 }

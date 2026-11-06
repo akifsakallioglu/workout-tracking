@@ -1,7 +1,7 @@
 // Veri erişim katmanı: ekranlar veritabanına yalnızca buradan ulaşır.
 import { get, getAll, openDatabase, put, remove, replaceAll } from './db.js';
 import { equipmentInUse, upgradeProgram } from './logic.js';
-import { program as seedProgram } from './seed.js';
+import { PROGRAM_VERSION, program as seedProgram } from './seed.js';
 
 let db = null; // açık bağlantı; kapanınca null olur, bir sonraki işlem yeniden açar (withDatabase)
 let opening = null; // açılmakta olan bağlantı: aynı anda tek açma
@@ -17,8 +17,9 @@ export async function initStore() {
 }
 
 // İlk açılışta başlangıç programı veritabanına yazılır; sonra hep veritabanındaki hâli kullanılır.
-// Kayıtlı program başlangıç programının eski bir sürümündense yükseltilip yeniden yazılır. Yazılamazsa
-// da kullanılır (uygulama açılır); bir sonraki okumada yeniden yazılmaya çalışılır.
+// Kayıtlı program başlangıç programının eski bir sürümündense yükseltilip yeniden yazılır (yeni programa
+// geçildiyse düzenlenmiş günler de değişir; upgradeProgram). Yazılamazsa da kullanılır (uygulama açılır);
+// bir sonraki okumada yeniden yazılmaya çalışılır.
 export async function loadProgram() {
   await queue; // okumalar, daha önce istenen bütün yazmaları görür
   const stored = await withDatabase((database) => get(database, 'meta', 'program'));
@@ -27,7 +28,7 @@ export async function loadProgram() {
     const { key, ...saved } = stored;
     if ((saved.seedVersion ?? 1) >= seedProgram.seedVersion) return saved;
     const used = equipmentInUse(await withDatabase((database) => getAll(database, 'sessions')));
-    program = upgradeProgram(saved, structuredClone(seedProgram), used);
+    program = upgradeProgram(saved, structuredClone(seedProgram), used, PROGRAM_VERSION);
   } else {
     program = structuredClone(seedProgram);
   }

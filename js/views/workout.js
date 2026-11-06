@@ -121,15 +121,18 @@ export async function renderWorkout(container, { dayId, navigate, editSessionId 
     navigate('#/gecmis', '', 'replace');
     return {};
   }
-  // Düzenlenen antrenmanın günü kayıttaki hâlidir (program sonradan değişmiş olabilir).
+  const active = editing ? null : activeSession(sessions);
+  // Düzenlenen antrenmanın günü kayıttaki hâlidir (program sonradan değişmiş olabilir). Devam eden
+  // antrenman da başladığı hâliyle sürer: günü programdan kalktıysa (yeni programa geçilince) kayıttaki
+  // günle açılır; kartları taslaktan gelir.
   const day = editing
     ? { id: editing.dayId, name: editing.dayName }
-    : program.days.find((candidate) => candidate.id === dayId);
+    : program.days.find((candidate) => candidate.id === dayId) ??
+      (active?.dayId === dayId ? { id: active.dayId, name: active.dayName, items: [] } : null);
   if (!day) {
     navigate('#/', '', 'replace');
     return {};
   }
-  const active = editing ? null : activeSession(sessions);
   if (active && active.dayId !== day.id) return renderConflict(container, { active, day, program, navigate });
   // Geçmiş bir antrenman düzenlenirken "geçen sefer", sayaç, seçili makine ve dönüşüm önerisi o
   // antrenmandan önceki kayıtlara göredir.

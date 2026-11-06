@@ -82,7 +82,7 @@ Simgelerin kaynağı `icons/icon-source.png` (kare, zemini kenarlara kadar dolu,
 .venv\Scripts\python tools\render_icons.py
 ```
 
-Ana sayfadaki gün görsellerinin kaynakları `.claude/skills/workout-ui/references/` içindedir (`push.png` … `lower.png`). Kaynak değişirse uygulamadaki küçük kopyaları (`icons/day-<gün>.png`) yeniden üretin:
+Ana sayfadaki gün görsellerinin kaynakları `.claude/skills/workout-ui/references/` içindedir (`push.png` … `lower.png`); hangi günde hangisinin görüneceği `js/ui.js`'teki `DAY_IMAGES`'tadır. Kaynak değişirse uygulamadaki küçük kopyaları (`icons/day-<ad>.png`) yeniden üretin:
 
 ```
 .venv\Scripts\python tools\render_day_images.py
