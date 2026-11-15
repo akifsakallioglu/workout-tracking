@@ -3250,7 +3250,7 @@ START_PROGRAM = {
         ("Leg Extension", "2 × 15"),
         ("Seated Hamstring Curl", "2 × 12"),
         ("Standing Calf Raise", "3 × 15"),
-        ("Cable Crunch", "2 × 15"),
+        ("Machine Seated Crunch", "2 × 15"),
     ]),
     "upper-b": ("Üst B", [
         ("Incline Dumbbell Press", "3 × 12"),
@@ -3265,7 +3265,7 @@ START_PROGRAM = {
     "lower-b": ("Alt B", [
         ("Barbell Back Squat", "3 × 10"),
         ("Hip Thrust", "3 × 12"),
-        ("Supported Split Squat", "2 × 12"),
+        ("Dumbbell Split Squat", "2 × 12"),
         ("Seated Hamstring Curl", "3 × 12"),
         ("Standing Calf Raise", "3 × 15"),
         ("Cable Pallof Press", "2 × 12"),
@@ -3421,7 +3421,7 @@ def program_switch_steps(run):
         expect(page.locator("#next-title")).to_have_text("Üst A")
         expect(page.locator(".day-name")).to_have_text(["Üst A", "Alt A", "Üst B", "Alt B"])
         saved = stored_program(page)
-        assert saved["seedVersion"] == 4, saved["seedVersion"]
+        assert saved["seedVersion"] == 5, saved["seedVersion"]
         assert [day["id"] for day in saved["days"]] == ["upper-a", "lower-a", "upper-b", "lower-b"], saved["days"]
         assert "customized" not in saved, "Yeni program düzenlenmemiş sayılmalı"
         assert saved["exercises"]["cable-fly"]["equipment"] == [{"id": "eq-fly", "name": "Kablo", "unit": "kg"}], \
@@ -3479,6 +3479,89 @@ def program_switch_steps(run):
         ("Aynı adlı hareketin makinesi yeni günde seçili; önceki günün kaydı karışmıyor", machines_carry_over),
         ("Önceki programın kayıtları İlerleme'de 'Programda olmayan' altında; Geçmiş'te düzenlenebiliyor",
          old_records_kept),
+    ]
+
+
+# ---------------------------------------------------------------- Programda hareket değişikliği (5. sürüm)
+
+def exercise_swap_steps(run):
+    def install_version4(page):
+        # Telefondaki 4. sürüm programı, kullanıcının düzenlemesiyle (Alt B'de Hip Thrust 4 set): Alt A'da Cable
+        # Crunch, Alt B'de Supported Split Squat. Kullanıcı geçen hafta Alt A'da Machine Seated Crunch'ı
+        # "+ Yeni hareket" ile ekleyip yapmış (kendi kimliği ve makinesiyle).
+        page.goto(run.real_url + "/tests/blank.html")
+        program = page.evaluate("import('/js/seed.js').then((module) => module.program)")
+        program.update(key="program", seedVersion=4, customized=True)
+        exercises = program["exercises"]
+        del exercises["machine-seated-crunch"], exercises["dumbbell-split-squat"]
+        exercises["cable-crunch"] = {"name": "Cable Crunch", "equipment": [{"id": "eq-kablo", "name": "Kablo", "unit": "kg"}]}
+        exercises["supported-split-squat"] = {"name": "Supported Split Squat", "equipment": []}
+        exercises["ex-crunch"] = {
+            "name": "Machine Seated Crunch",
+            "equipment": [{"id": "eq-crunch", "name": "Crunch makinesi", "unit": "level"}],
+        }
+        days = {day["id"]: day["items"] for day in program["days"]}
+        days["lower-a"][5] = {"id": "lower-a-cable-crunch", "options": ["cable-crunch"], "sets": 2, "repMin": 10, "repMax": 15}
+        days["lower-b"][2] = {
+            "id": "lower-b-supported-split-squat", "options": ["supported-split-squat"], "sets": 2, "repMin": 8, "repMax": 12,
+        }
+        days["lower-b"][1]["sets"] = 4
+        last_week = {
+            "id": "alt-a-gecen-hafta",
+            "dayId": "lower-a",
+            "dayName": "Alt A",
+            "startedAt": iso_at(5),
+            "finishedAt": iso_at(5, 60),
+            "entries": [{
+                "exerciseId": "ex-crunch",
+                "equipmentId": "eq-crunch",
+                "name": "Machine Seated Crunch",
+                "equipmentName": "Crunch makinesi",
+                "unit": "level",
+                "options": ["ex-crunch"],
+                "target": {"sets": 2, "repMin": 15, "repMax": 15},
+                "sets": [{"weight": 8, "reps": 15}, {"weight": 8, "reps": 13}],
+            }],
+        }
+        page.evaluate(PHASE1_DATABASE_SCRIPT, {"program": program, "sessions": [last_week]})
+
+    def edited_program_gets_swaps(page):
+        install_version4(page)
+        page.goto(run.real_url + "/")
+        expect(page.locator("#next-title")).to_have_text("Üst B")  # son antrenman Alt A
+        saved = stored_program(page)
+        assert (saved["seedVersion"], saved.get("customized")) == (5, True), saved
+        items = {day["id"]: day["items"] for day in saved["days"]}
+        assert items["lower-a"][5]["options"] == ["ex-crunch"], items["lower-a"][5]
+        assert items["lower-b"][2]["options"] == ["dumbbell-split-squat"], items["lower-b"][2]
+        assert items["lower-b"][1]["sets"] == 4, "Kullanıcının düzenlemesi kalmalı"
+        assert "machine-seated-crunch" not in saved["exercises"], "Aynı adda ikinci hareket eklenmemeli"
+        assert saved["exercises"]["cable-crunch"]["equipment"][0]["id"] == "eq-kablo", "Eski hareket ve makinesi kalmalı"
+
+    def adopted_exercise_keeps_machine_and_record(page):
+        open_day(page, "lower-a", "Alt A")
+        crunch = card(page, "Machine Seated Crunch")
+        expect(page.locator("[data-card] h2").last).to_have_text("Machine Seated Crunch")
+        expect(crunch.locator(".target")).to_have_text("Hedef 2 × 15")
+        expect(radio(crunch, "Crunch makinesi · kademe")).to_be_checked()
+        expect(last_time(crunch)).to_contain_text("8k × 15 · 13")
+        expect(card(page, "Cable Crunch")).to_have_count(0)
+        go_home(page)
+        open_day(page, "lower-b", "Alt B")
+        expect(page.locator("[data-card] h2").nth(2)).to_have_text("Dumbbell Split Squat")
+        expect(card(page, "Dumbbell Split Squat").locator(".target")).to_have_text("Hedef 2 × 12")
+        expect(card(page, "Dumbbell Split Squat").locator(".no-machine")).to_have_count(1)
+        expect(card(page, "Hip Thrust").locator(".target")).to_have_text("Hedef 4 × 12")
+        go_home(page)
+        page.get_by_role("link", name="İlerleme").click()
+        expect(page.locator(".section-title")).to_have_text(["Alt A"])  # kayıt artık programdaki satırın
+        expect(page.locator(".days .day .day-name")).to_have_text(["Machine Seated Crunch"])
+
+    return [
+        ("Düzenlenmiş programda yalnızca Alt A ve Alt B'deki iki hareket değişiyor; düzenlemeler kalıyor",
+         edited_program_gets_swaps),
+        ("'+ Yeni hareket' ile eklenmiş aynı adlı hareket satıra bağlanıyor: makinesi seçili, geçen seferi görünüyor",
+         adopted_exercise_keeps_machine_and_record),
     ]
 
 
@@ -3941,6 +4024,7 @@ def main():
             run.flow("Altyapı", infrastructure_steps(run))
             run.flow("Başlangıç programı: Üst A, Alt A, Üst B, Alt B", start_program_steps(run))
             run.flow("Önceki programdan yeni programa geçiş", program_switch_steps(run))
+            run.flow("Programda hareket değişikliği (5. sürüm)", exercise_swap_steps(run))
             run.flow("Ana ekran ve program", program_steps(run))
             run.flow("Tasarım: sekmeler, ana sayfa, telefon ekranı", design_steps(run))
             run.flow("Uygulama gibi geçmiş ve kaydırma", history_and_swipe_steps(run), has_touch=True)

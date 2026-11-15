@@ -5,11 +5,20 @@
 // geçilen) sürümdür: kayıtlı program bundan eskiyse günleri, düzenlenmiş olsa da yeni programla
 // değiştirilir (upgradeProgram).
 //
-// Program: 12 haftalık kas gelişimi programı (başlangıç 9 Kasım 2026). Haftada iki üst ve iki alt vücut
-// günü: Üst A (pazartesi), Alt A (salı), Üst B (perşembe), Alt B (cuma). Pazar kardiyosu (yürüyüş ve
-// koşu) uygulamada tutulmaz.
-export const SEED_VERSION = 4;
+// Program: 12 haftalık kas gelişimi programı (başlangıç 9 Kasım 2026; 4. sürüm). Haftada iki üst ve iki
+// alt vücut günü: Üst A (pazartesi), Alt A (salı), Üst B (perşembe), Alt B (cuma). Pazar kardiyosu
+// (yürüyüş ve koşu) uygulamada tutulmaz. 5. sürüm: Alt A'da Cable Crunch yerine Machine Seated Crunch,
+// Alt B'de Supported Split Squat yerine Dumbbell Split Squat (tekrarlar her bacak için).
+export const SEED_VERSION = 5;
 export const PROGRAM_VERSION = 4;
+
+// Başlangıç programında bir hareketin yerine başka hareket kondu (kullanıcının isteği): [sürüm, gün, eski
+// hareket, yeni hareket]. Kullanıcı programı düzenlediyse de uygulanır: eski hareket o günün bir
+// satırındaysa yenisiyle değişir; satırın hedefi ve diğer düzenlemeler kalır (upgradeProgram).
+export const REPLACEMENTS = [
+  [5, 'lower-a', 'cable-crunch', 'machine-seated-crunch'],
+  [5, 'lower-b', 'supported-split-squat', 'dumbbell-split-squat'],
+];
 
 // Önceki programda (Push, Pull, Legs, Upper, Lower) aynı adla bulunan hareketlerin kimlikleri korunur:
 // kullanıcının onlara eklediği makineler yeni programda da görünür.
@@ -26,7 +35,7 @@ const EXERCISES = {
   'leg-extension': 'Leg Extension',
   'seated-hamstring-curl': 'Seated Hamstring Curl',
   'standing-calf-raise': 'Standing Calf Raise',
-  'cable-crunch': 'Cable Crunch',
+  'machine-seated-crunch': 'Machine Seated Crunch',
   'machine-shoulder-press': 'Machine Shoulder Press',
   'seated-cable-row': 'Seated Cable Row',
   'pec-deck': 'Pec Deck',
@@ -34,7 +43,7 @@ const EXERCISES = {
   'dumbbell-hammer-curl': 'Dumbbell Hammer Curl',
   'barbell-back-squat': 'Barbell Back Squat',
   'hip-thrust': 'Hip Thrust',
-  'supported-split-squat': 'Supported Split Squat',
+  'dumbbell-split-squat': 'Dumbbell Split Squat',
   'cable-pallof-press': 'Cable Pallof Press',
   // Ekipman doluysa yerine yapılanlar: Chest-Supported Row → Chest-Supported Dumbbell Row, Barbell Back
   // Squat → Hack Squat, Seated Hamstring Curl → Lying Leg Curl. Programda satırları yoktur; o gün
@@ -63,7 +72,7 @@ const DAYS = [
     ['leg-extension', 2, 10, 15],
     ['seated-hamstring-curl', 2, 8, 12],
     ['standing-calf-raise', 3, 8, 15],
-    ['cable-crunch', 2, 10, 15],
+    ['machine-seated-crunch', 2, 10, 15],
   ]],
   ['upper-b', 'Üst B', [
     ['incline-dumbbell-press', 3, 8, 12],
@@ -78,7 +87,7 @@ const DAYS = [
   ['lower-b', 'Alt B', [
     ['barbell-back-squat', 3, 6, 10],
     ['hip-thrust', 3, 8, 12],
-    ['supported-split-squat', 2, 8, 12],
+    ['dumbbell-split-squat', 2, 8, 12], // tekrarlar her bacak için
     ['seated-hamstring-curl', 3, 8, 12],
     ['standing-calf-raise', 3, 8, 15],
     ['cable-pallof-press', 2, 10, 12],

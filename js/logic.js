@@ -319,13 +319,15 @@ export function equipmentInUse(sessions) {
 
 // Kayıtlı program, başlangıç programının eski bir sürümündense yükseltilir: eksik hareketler eklenir,
 // kayıtlı hareketler ve kullanıcının eklediği makineler ("eq-" ile başlar) korunur. Günler yeni
-// programdan gelir; kullanıcı programı düzenlediyse (customized) günler onun hâlinde kalır. Ancak
-// programVersion'dan (yeni programa geçilen sürüm, seed.js PROGRAM_VERSION) eski bir program düzenlenmiş
-// olsa da yeni programla değiştirilir ve "düzenlendi" işareti kalkar: düzenlemeler artık kullanılmayan
-// programındı. Eski günlerin kayıtları durur. 3. sürümden önceki başlangıç programı her harekete
-// varsayılan bir makine koyuyordu; bunlar kaldırılır, kaydı olanlar ise silinmeden arşivlenir. Sürüm
-// güncelse program olduğu gibi döner.
-export function upgradeProgram(stored, seed, used = new Set(), programVersion = 0) {
+// programdan gelir; kullanıcı programı düzenlediyse (customized) günler onun hâlinde kalır, yalnızca
+// başlangıç programında yerine başka hareket konan hareketler (replacements, seed.js REPLACEMENTS) o
+// sürümden eski programda da değişir. programVersion'dan (yeni programa geçilen sürüm, seed.js
+// PROGRAM_VERSION) eski bir program ise düzenlenmiş olsa da yeni programla değiştirilir ve "düzenlendi"
+// işareti kalkar: düzenlemeler artık kullanılmayan programındı. Eski günlerin kayıtları durur. Yeni gelen
+// hareket katalogda aynı adla varsa onunki kullanılır (adoptExercises). 3. sürümden önceki başlangıç
+// programı her harekete varsayılan bir makine koyuyordu; bunlar kaldırılır, kaydı olanlar ise silinmeden
+// arşivlenir. Sürüm güncelse program olduğu gibi döner.
+export function upgradeProgram(stored, seed, used = new Set(), { programVersion = 0, replacements = [] } = {}) {
   const version = stored.seedVersion ?? 1;
   if (version >= seed.seedVersion) return stored;
   const withoutDefaults = (equipment) => {
@@ -336,10 +338,51 @@ export function upgradeProgram(stored, seed, used = new Set(), programVersion = 
   const exercises = Object.fromEntries(Object.entries(stored.exercises).map(
     ([id, exercise]) => [id, { ...exercise, equipment: exercise.equipment.flatMap(withoutDefaults) }],
   ));
-  for (const [id, exercise] of Object.entries(seed.exercises)) exercises[id] ??= exercise;
+  const { start, idOf } = adoptExercises(seed, exercises);
+  for (const [id, exercise] of Object.entries(start.exercises)) exercises[id] ??= exercise;
   const { customized, ...rest } = stored;
-  if (customized && version >= programVersion) return { ...stored, seedVersion: seed.seedVersion, exercises };
-  return { ...rest, seedVersion: seed.seedVersion, exercises, days: seed.days };
+  if (customized && version >= programVersion) {
+    const changes = replacements.filter(([since]) => since > version).map(([, dayId, from, to]) => [dayId, from, idOf(to)]);
+    return { ...stored, seedVersion: seed.seedVersion, exercises, days: replacedExercises(stored.days, changes) };
+  }
+  return { ...rest, seedVersion: seed.seedVersion, exercises, days: start.days };
+}
+
+// Başlangıç programına yeni gelen bir hareket katalogda başka bir kimlikle aynı adla varsa (kullanıcı
+// "+ Yeni hareket" ile eklemiş) programda onunki kullanılır: makineleri ve o günkü kayıtları satıra
+// bağlanır, katalogda aynı adda iki hareket olmaz. Başlangıç programının kendi hareketleri bu yolla
+// eşlenmez. Sonuç: start (hareketleri eşlenmiş başlangıç programı) ve idOf (başlangıç programındaki
+// kimlik → programdaki kimlik).
+function adoptExercises(seed, exercises) {
+  const adopted = new Map();
+  for (const [id, { name }] of Object.entries(seed.exercises)) {
+    if (Object.hasOwn(exercises, id)) continue;
+    const match = Object.entries(exercises).find(
+      ([otherId, exercise]) => !Object.hasOwn(seed.exercises, otherId) && sameName(exercise.name, name),
+    );
+    if (match) adopted.set(id, match[0]);
+  }
+  const idOf = (id) => adopted.get(id) ?? id;
+  if (!adopted.size) return { start: seed, idOf };
+  const days = seed.days.map((day) => ({
+    ...day,
+    items: day.items.map((item) => ({ ...item, options: item.options.map(idOf) })),
+  }));
+  const kept = Object.entries(seed.exercises).filter(([id]) => !adopted.has(id));
+  return { start: { ...seed, exercises: Object.fromEntries(kept), days }, idOf };
+}
+
+// Düzenlenmiş günlerde hareket değişiklikleri ([gün, eski hareket, yeni hareket]): eski hareket o günün
+// bir satırındaysa yenisiyle değişir; satırın kimliği, hedefi ve sırası kalır. Yeni hareket o günde zaten
+// varsa gün değişmez (bir hareket bir günde yalnızca bir satırda olur).
+function replacedExercises(days, changes) {
+  return days.map((day) => changes.reduce((current, [dayId, from, to]) => {
+    if (dayId !== current.id || current.items.some((item) => item.options.includes(to))) return current;
+    const items = current.items.map((item) => (item.options.includes(from)
+      ? { ...item, options: item.options.map((option) => (option === from ? to : option)) }
+      : item));
+    return { ...current, items };
+  }, day));
 }
 
 // Yeni makinenin adı ve birimi için denetim; sorun yoksa boş metin. Birimi kullanıcı seçer:
@@ -539,7 +582,7 @@ export function formatSets(sets, unit) {
 }
 
 // "3 × 15": set sayısı × en çok tekrar. En az tekrar kullanılmaz; başlangıç programındaki aralıklarda
-// (10–12) da yalnızca en çok tekrar gösterilir.
+// (5–8) da yalnızca en çok tekrar (her setin tavanı) gösterilir.
 export function formatTarget({ sets, repMax }) {
   return `${sets} × ${repMax}`;
 }
@@ -1012,14 +1055,16 @@ export function renamedExercise(program, exerciseId, name) {
 }
 
 // "Programı sıfırla": günler, satırlar, hedefler ve başlangıç hareketlerinin adları başlangıç
-// programına döner. Makineler, kullanıcının eklediği hareketler ve geçmiş kayıtlar korunur.
+// programına döner. Makineler, kullanıcının eklediği hareketler ve geçmiş kayıtlar korunur. Başlangıç
+// programının hareketi katalogda başka kimlikle aynı adla varsa yükseltmedeki gibi onunki kullanılır.
 export function resetProgram(program, seed) {
+  const { start } = adoptExercises(seed, program.exercises);
   const exercises = { ...program.exercises };
-  for (const [id, exercise] of Object.entries(seed.exercises)) {
+  for (const [id, exercise] of Object.entries(start.exercises)) {
     exercises[id] = exercises[id] ? { ...exercises[id], name: exercise.name } : structuredClone(exercise);
   }
   const { customized: _, ...rest } = program;
-  return { ...rest, exercises, days: structuredClone(seed.days) };
+  return { ...rest, exercises, days: structuredClone(start.days) };
 }
 
 // Hareketin programdaki ilk satırının hedefi; programda yoksa null. "+ Hareket ekle" formunu doldurur.

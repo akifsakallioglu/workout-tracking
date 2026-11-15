@@ -6,6 +6,8 @@
 export const SEED_VERSION = 3;
 // Bu programın geldiği sürüm (js/seed.js, PROGRAM_VERSION): ilk sürümden beri aynı program.
 export const PROGRAM_VERSION = 1;
+// Yerine başka hareket konan hareketler (js/seed.js, REPLACEMENTS): yok.
+export const REPLACEMENTS = [];
 
 const EXERCISES = {
   'machine-chest-press': 'Machine Chest Press',

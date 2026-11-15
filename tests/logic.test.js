@@ -77,12 +77,15 @@ import {
   withoutItem,
 } from '../js/logic.js';
 import { put } from '../js/db.js';
-import { PROGRAM_VERSION as APP_PROGRAM_VERSION, program as appSeed } from '../js/seed.js';
+import { PROGRAM_VERSION, REPLACEMENTS, program as appSeed } from '../js/seed.js';
 import { dayImage } from '../js/ui.js';
 // Testlerin programı: önceki program (Push … Lower, dönüşümlü satırlarıyla). Genel kurallar onunla
 // sınanır, gerçek program değişince bu testler değişmez. Uygulamanın başlangıç programı (appSeed) kendi
 // testlerinde sınanır.
 import { program as seed } from './fixture-seed.js';
+
+// Uygulamanın yükseltmede kullandığı bilgiler (store.js, loadProgram).
+const APP_UPGRADE = { programVersion: PROGRAM_VERSION, replacements: REPLACEMENTS };
 
 const KEY = { dayId: 'push', exerciseId: 'rope-pushdown', equipmentId: 'kablo' };
 
@@ -143,7 +146,7 @@ test('başlangıç programı: Üst A, Alt A, Üst B, Alt B; hareketler belgedeki
     'Leg Extension 2 × 10–15',
     'Seated Hamstring Curl 2 × 8–12',
     'Standing Calf Raise 3 × 8–15',
-    'Cable Crunch 2 × 10–15',
+    'Machine Seated Crunch 2 × 10–15',
   ]);
   assertEqual(rows('upper-b'), [
     'Incline Dumbbell Press 3 × 8–12',
@@ -158,7 +161,7 @@ test('başlangıç programı: Üst A, Alt A, Üst B, Alt B; hareketler belgedeki
   assertEqual(rows('lower-b'), [
     'Barbell Back Squat 3 × 6–10',
     'Hip Thrust 3 × 8–12',
-    'Supported Split Squat 2 × 8–12',
+    'Dumbbell Split Squat 2 × 8–12',
     'Seated Hamstring Curl 3 × 8–12',
     'Standing Calf Raise 3 × 8–15',
     'Cable Pallof Press 2 × 10–12',
@@ -202,8 +205,8 @@ test('yeni programa geçiş: önceki programın günleri, düzenlenmiş olsa da,
   old = withExercise(old, 'ex-1', 'Cable Curl');
   old = withDay(old, 'day-1', 'Arms');
   assertEqual(old.customized, true);
-  const upgraded = upgradeProgram(old, structuredClone(appSeed), new Set(['eq-kablo']), APP_PROGRAM_VERSION);
-  assertEqual(upgraded.seedVersion, 4);
+  const upgraded = upgradeProgram(old, structuredClone(appSeed), new Set(['eq-kablo']), APP_UPGRADE);
+  assertEqual(upgraded.seedVersion, appSeed.seedVersion);
   assertEqual(upgraded.days, appSeed.days);
   assertEqual(upgraded.customized, undefined, 'yeni program düzenlenmemiş sayılır');
   // Hareketler ve makineler kalır: aynı adlı hareketin makinesi yeni programda da görünür.
@@ -214,17 +217,77 @@ test('yeni programa geçiş: önceki programın günleri, düzenlenmiş olsa da,
   assertEqual(upgraded.exercises['hack-squat'], { name: 'Hack Squat', equipment: [] });
   assertEqual(Object.keys(upgraded.exercises).length, 34 + 1 + 11, 'önceki katalog, eklenen hareket ve yeni hareketler');
   // Düzenlenmemiş önceki program da aynı günlere geçer.
-  const plain = upgradeProgram({ ...structuredClone(seed), seedVersion: 3 }, appSeed, new Set(), APP_PROGRAM_VERSION);
+  const plain = upgradeProgram({ ...structuredClone(seed), seedVersion: 3 }, appSeed, new Set(), APP_UPGRADE);
   assertEqual(plain.days, appSeed.days);
 });
 
-test('yeni programdan sonraki küçük değişiklikte düzenlenmiş günler kalıyor; "Programı sıfırla" yeni programa döndürüyor', () => {
-  const custom = { ...withDay(structuredClone(appSeed), 'day-1', 'Kardiyo'), seedVersion: 4 };
-  const newer = { ...structuredClone(appSeed), seedVersion: 5 };
-  const upgraded = upgradeProgram(custom, newer, new Set(), APP_PROGRAM_VERSION);
-  assertEqual(upgraded.days.map((day) => day.id), ['upper-a', 'lower-a', 'upper-b', 'lower-b', 'day-1']);
+// 4. sürümdeki program (Alt A'da Cable Crunch, Alt B'de Supported Split Squat): bugünkü programdan geri
+// çevrilir.
+function version4() {
+  const program = { ...structuredClone(appSeed), seedVersion: 4 };
+  const swap = (dayId, from, to, name) => {
+    delete program.exercises[from];
+    program.exercises[to] = { name, equipment: [] };
+    const item = program.days.find((day) => day.id === dayId).items.find((row) => row.options.includes(from));
+    Object.assign(item, { id: `${dayId}-${to}`, options: [to] });
+  };
+  swap('lower-a', 'machine-seated-crunch', 'cable-crunch', 'Cable Crunch');
+  swap('lower-b', 'dumbbell-split-squat', 'supported-split-squat', 'Supported Split Squat');
+  return program;
+}
+
+const dayItems = (program, dayId) => program.days.find((day) => day.id === dayId).items;
+
+test('5. sürüm: Alt A’da Machine Seated Crunch, Alt B’de Dumbbell Split Squat; eski hareketler ve makineleri katalogda kalıyor', () => {
+  const old = withEquipment(version4(), 'cable-crunch', { id: 'eq-kablo', name: 'Kablo', unit: 'kg' });
+  const upgraded = upgradeProgram(old, structuredClone(appSeed), new Set(['eq-kablo']), APP_UPGRADE);
+  assertEqual(upgraded.seedVersion, 5);
+  assertEqual(upgraded.days, appSeed.days);
+  assertEqual(upgraded.exercises['cable-crunch'].equipment, [{ id: 'eq-kablo', name: 'Kablo', unit: 'kg' }]);
+  assertEqual(upgraded.exercises['supported-split-squat'].name, 'Supported Split Squat');
+  assertEqual(upgraded.exercises['machine-seated-crunch'], { name: 'Machine Seated Crunch', equipment: [] });
+  assertEqual(upgraded.exercises['dumbbell-split-squat'], { name: 'Dumbbell Split Squat', equipment: [] });
+});
+
+test('5. sürüm: düzenlenmiş programda yalnızca o iki satırın hareketi değişiyor; hedefler ve diğer düzenlemeler kalıyor', () => {
+  let custom = version4();
+  custom = withItem(custom, 'lower-b', { ...dayItems(custom, 'lower-b')[2], sets: 3 });
+  custom = withDay(custom, 'day-1', 'Kardiyo');
+  const upgraded = upgradeProgram(custom, structuredClone(appSeed), new Set(), APP_UPGRADE);
   assertEqual([upgraded.seedVersion, upgraded.customized], [5, true]);
+  assertEqual(upgraded.days.map((day) => day.id), ['upper-a', 'lower-a', 'upper-b', 'lower-b', 'day-1']);
+  assertEqual(dayItems(upgraded, 'lower-a').at(-1),
+    { id: 'lower-a-cable-crunch', options: ['machine-seated-crunch'], sets: 2, repMin: 10, repMax: 15 });
+  assertEqual(dayItems(upgraded, 'lower-b')[2],
+    { id: 'lower-b-supported-split-squat', options: ['dumbbell-split-squat'], sets: 3, repMin: 8, repMax: 12 },
+    'kullanıcının hedefi kalır');
+  assertEqual(dayItems(upgraded, 'upper-a'), dayItems(appSeed, 'upper-a'));
+  // Kullanıcı satırı silmişse yeni hareket eklenmez; sonraki sürümde değişiklik yeniden uygulanmaz.
+  const removed = upgradeProgram(withoutItem(version4(), 'lower-a', 'lower-a-cable-crunch'), appSeed, new Set(), APP_UPGRADE);
+  assert(!dayItems(removed, 'lower-a').some((item) => item.options.includes('machine-seated-crunch')), 'silinen satır geri gelmemeli');
+  const later = upgradeProgram({ ...upgraded, days: version4().days }, { ...appSeed, seedVersion: 6 }, new Set(), APP_UPGRADE);
+  assertEqual(dayItems(later, 'lower-a').at(-1).options, ['cable-crunch']);
   assertEqual(resetProgram(upgraded, appSeed).days, appSeed.days);
+});
+
+test('başlangıç programına gelen hareket katalogda aynı adla varsa onunki kullanılıyor: makinesi ve kaydı satıra bağlanıyor', () => {
+  // Kullanıcı Machine Seated Crunch'ı geçen hafta "+ Yeni hareket" ile eklemiş, makinesini de.
+  let old = withExercise(version4(), 'ex-1', 'machine seated crunch');
+  old = withEquipment(old, 'ex-1', { id: 'eq-1', name: 'Crunch', unit: 'level' });
+  const upgraded = upgradeProgram(old, structuredClone(appSeed), new Set(), APP_UPGRADE);
+  assertEqual(dayItems(upgraded, 'lower-a').at(-1).options, ['ex-1']);
+  assert(!upgraded.exercises['machine-seated-crunch'], 'aynı adda ikinci hareket eklenmemeli');
+  assertEqual(upgraded.exercises['ex-1'].equipment, [{ id: 'eq-1', name: 'Crunch', unit: 'level' }]);
+  const record = session({ id: 'a', date: '2026-11-10T17:00:00.000Z', dayId: 'lower-a', exerciseId: 'ex-1', equipmentId: 'eq-1' });
+  assertEqual(lastPerformance([record], { dayId: 'lower-a', exerciseId: 'ex-1', equipmentId: 'eq-1' }).sessionId, 'a');
+  assertEqual(dayItems(upgraded, 'lower-b')[2].options, ['dumbbell-split-squat'], 'eşi olmayan hareket eklenir');
+  // Düzenlenmiş programda ve "Programı sıfırla"da da kullanıcının hareketi kullanılır.
+  const custom = upgradeProgram({ ...old, customized: true }, structuredClone(appSeed), new Set(), APP_UPGRADE);
+  assertEqual(dayItems(custom, 'lower-a').at(-1).options, ['ex-1']);
+  assertEqual(dayItems(resetProgram(custom, appSeed), 'lower-a').at(-1).options, ['ex-1']);
+  // Başlangıç programının kendi hareketi eşlenmez (bir günde iki satırda aynı hareket olmasın).
+  const renamed = upgradeProgram(renamedExercise(version4(), 'hip-thrust', 'Dumbbell Split Squat'), appSeed, new Set(), APP_UPGRADE);
+  assertEqual(dayItems(renamed, 'lower-b').slice(1, 3).map((item) => item.options[0]), ['hip-thrust', 'dumbbell-split-squat']);
 });
 
 test('3. sürümden önceki varsayılan makineler yeni programda olmayan hareketlerden de kalkıyor', () => {
@@ -242,7 +305,7 @@ test('3. sürümden önceki varsayılan makineler yeni programda olmayan hareket
     },
     days: [],
   };
-  const upgraded = upgradeProgram(phase2, appSeed, new Set(['face-pull-kablo']), APP_PROGRAM_VERSION);
+  const upgraded = upgradeProgram(phase2, appSeed, new Set(['face-pull-kablo']), APP_UPGRADE);
   assertEqual(upgraded.exercises['cable-fly'].equipment, [{ id: 'eq-kablo-3', name: 'Kablo 3', unit: 'kg' }]);
   assertEqual(upgraded.exercises['face-pull'].equipment, [{ id: 'face-pull-kablo', name: 'Kablo', unit: 'kg', archived: true }]);
   assertEqual(upgraded.days, appSeed.days);
