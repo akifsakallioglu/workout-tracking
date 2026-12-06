@@ -19,6 +19,7 @@ import {
   exerciseNameError,
   formatDateTime,
   formatDay,
+  formatWalk,
   formatWeight,
   hasEnteredValues,
   itemTitle,
@@ -137,6 +138,9 @@ export async function renderWorkout(container, { dayId, navigate, editSessionId 
   // Geçmiş bir antrenman düzenlenirken "geçen sefer", sayaç, seçili makine ve dönüşüm önerisi o
   // antrenmandan önceki kayıtlara göredir.
   const before = editing?.startedAt ?? null;
+  // Günün sonundaki yürüyüş (programda varsa): yalnızca gösterilir, kutusu ve kaydı yok. Geçmiş
+  // düzenlemede gösterilmez.
+  const walk = editing ? null : day.walk ?? null;
 
   // exercises: antrenman sırasında yeni hareket eklendiyse güncel katalog.
   const newCard = (item, exercises = program.exercises) => {
@@ -268,6 +272,11 @@ export async function renderWorkout(container, { dayId, navigate, editSessionId 
       </div>
       ${state.cards.length ? '' : `
         <p class="muted empty-state">Bu günde hareket yok. <a href="#/program/${escapeHtml(day.id)}">Satır ekleyin</a> ya da bu antrenmana hareket ekleyin.</p>`}
+      ${walk ? `
+        <section class="card walk" aria-labelledby="walk-title">
+          <h2 id="walk-title">Yürüyüş</h2>
+          <p class="walk-plan">${escapeHtml(formatWalk(walk))}</p>
+        </section>` : ''}
       ${state.extraForm ? extraFormHtml() : `
         <div class="add-exercise">
           <button type="button" class="button add block" data-action="open-extra"${disabled}>+ Hareket ekle</button>

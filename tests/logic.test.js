@@ -33,6 +33,7 @@ import {
   formatSet,
   formatSets,
   formatTarget,
+  formatWalk,
   hasProgress,
   itemOptionsError,
   itemTitle,
@@ -221,10 +222,16 @@ test('yeni programa geçiş: önceki programın günleri, düzenlenmiş olsa da,
   assertEqual(plain.days, appSeed.days);
 });
 
-// 4. sürümdeki program (Alt A'da Cable Crunch, Alt B'de Supported Split Squat): bugünkü programdan geri
-// çevrilir.
+// 5. sürümdeki program (yürüyüşsüz): bugünkü programdan geri çevrilir.
+function version5() {
+  const program = { ...structuredClone(appSeed), seedVersion: 5 };
+  program.days = program.days.map(({ walk: _, ...day }) => day);
+  return program;
+}
+
+// 4. sürümdeki program (Alt A'da Cable Crunch, Alt B'de Supported Split Squat; yürüyüşsüz).
 function version4() {
-  const program = { ...structuredClone(appSeed), seedVersion: 4 };
+  const program = { ...version5(), seedVersion: 4 };
   const swap = (dayId, from, to, name) => {
     delete program.exercises[from];
     program.exercises[to] = { name, equipment: [] };
@@ -241,7 +248,7 @@ const dayItems = (program, dayId) => program.days.find((day) => day.id === dayId
 test('5. sürüm: Alt A’da Machine Seated Crunch, Alt B’de Dumbbell Split Squat; eski hareketler ve makineleri katalogda kalıyor', () => {
   const old = withEquipment(version4(), 'cable-crunch', { id: 'eq-kablo', name: 'Kablo', unit: 'kg' });
   const upgraded = upgradeProgram(old, structuredClone(appSeed), new Set(['eq-kablo']), APP_UPGRADE);
-  assertEqual(upgraded.seedVersion, 5);
+  assertEqual(upgraded.seedVersion, appSeed.seedVersion);
   assertEqual(upgraded.days, appSeed.days);
   assertEqual(upgraded.exercises['cable-crunch'].equipment, [{ id: 'eq-kablo', name: 'Kablo', unit: 'kg' }]);
   assertEqual(upgraded.exercises['supported-split-squat'].name, 'Supported Split Squat');
@@ -254,7 +261,7 @@ test('5. sürüm: düzenlenmiş programda yalnızca o iki satırın hareketi de�
   custom = withItem(custom, 'lower-b', { ...dayItems(custom, 'lower-b')[2], sets: 3 });
   custom = withDay(custom, 'day-1', 'Kardiyo');
   const upgraded = upgradeProgram(custom, structuredClone(appSeed), new Set(), APP_UPGRADE);
-  assertEqual([upgraded.seedVersion, upgraded.customized], [5, true]);
+  assertEqual([upgraded.seedVersion, upgraded.customized], [appSeed.seedVersion, true]);
   assertEqual(upgraded.days.map((day) => day.id), ['upper-a', 'lower-a', 'upper-b', 'lower-b', 'day-1']);
   assertEqual(dayItems(upgraded, 'lower-a').at(-1),
     { id: 'lower-a-cable-crunch', options: ['machine-seated-crunch'], sets: 2, repMin: 10, repMax: 15 });
@@ -265,7 +272,7 @@ test('5. sürüm: düzenlenmiş programda yalnızca o iki satırın hareketi de�
   // Kullanıcı satırı silmişse yeni hareket eklenmez; sonraki sürümde değişiklik yeniden uygulanmaz.
   const removed = upgradeProgram(withoutItem(version4(), 'lower-a', 'lower-a-cable-crunch'), appSeed, new Set(), APP_UPGRADE);
   assert(!dayItems(removed, 'lower-a').some((item) => item.options.includes('machine-seated-crunch')), 'silinen satır geri gelmemeli');
-  const later = upgradeProgram({ ...upgraded, days: version4().days }, { ...appSeed, seedVersion: 6 }, new Set(), APP_UPGRADE);
+  const later = upgradeProgram({ ...upgraded, days: version4().days }, { ...appSeed, seedVersion: appSeed.seedVersion + 1 }, new Set(), APP_UPGRADE);
   assertEqual(dayItems(later, 'lower-a').at(-1).options, ['cable-crunch']);
   assertEqual(resetProgram(upgraded, appSeed).days, appSeed.days);
 });
@@ -288,6 +295,32 @@ test('başlangıç programına gelen hareket katalogda aynı adla varsa onunki k
   // Başlangıç programının kendi hareketi eşlenmez (bir günde iki satırda aynı hareket olmasın).
   const renamed = upgradeProgram(renamedExercise(version4(), 'hip-thrust', 'Dumbbell Split Squat'), appSeed, new Set(), APP_UPGRADE);
   assertEqual(dayItems(renamed, 'lower-b').slice(1, 3).map((item) => item.options[0]), ['hip-thrust', 'dumbbell-split-squat']);
+});
+
+test('başlangıç programı: her günün sonunda yürüyüş; üst günlerde 20 dk, alt günlerde 15 dk', () => {
+  assertEqual(appSeed.days.map((day) => [day.name, formatWalk(day.walk).replaceAll('\u00a0', ' ')]), [
+    ['Üst A', '20 dk · 5,0 km/sa · %3 eğim'],
+    ['Alt A', '15 dk · 4,8 km/sa · %1 eğim'],
+    ['Üst B', '20 dk · 5,0 km/sa · %3 eğim'],
+    ['Alt B', '15 dk · 4,8 km/sa · %1 eğim'],
+  ]);
+  assert(appSeed.days[0].walk !== appSeed.days[2].walk, 'günler aynı nesneyi paylaşmamalı');
+});
+
+test('yürüyüş metni: hız bir ondalıkla, eğim gerektiği kadar; satır yalnızca "·"dan sonra kırılır', () => {
+  assertEqual(formatWalk({ minutes: 10, speed: 5.5, incline: 2.5 }), '10\u00a0dk · 5,5\u00a0km/sa · %2,5\u00a0eğim');
+  assertEqual(formatWalk({ minutes: 30, speed: 6, incline: 0 }), '30\u00a0dk · 6,0\u00a0km/sa · %0\u00a0eğim');
+});
+
+test('6. sürüm: yürüyüş düzenlenmemiş ve düzenlenmiş programa geliyor; sonradan eklenen günde yok', () => {
+  const plain = upgradeProgram(version5(), structuredClone(appSeed), new Set(), APP_UPGRADE);
+  assertEqual(plain.days, appSeed.days);
+  let custom = withItem(version5(), 'upper-a', { ...dayItems(version5(), 'upper-a')[0], sets: 4 });
+  custom = renamedDay(withDay(custom, 'day-1', 'Kardiyo'), 'lower-b', 'Bacak B');
+  const upgraded = upgradeProgram(custom, structuredClone(appSeed), new Set(), APP_UPGRADE);
+  assertEqual([upgraded.seedVersion, upgraded.customized], [6, true]);
+  assertEqual(upgraded.days.map((day) => day.walk ?? null), [...appSeed.days.map((day) => day.walk), null]);
+  assertEqual([dayItems(upgraded, 'upper-a')[0].sets, upgraded.days[3].name], [4, 'Bacak B'], 'düzenlemeler kalır');
 });
 
 test('3. sürümden önceki varsayılan makineler yeni programda olmayan hareketlerden de kalkıyor', () => {
@@ -661,6 +694,10 @@ test('bozuk ya da yabancı yedek reddediliyor', () => {
     broken((backup) => { backup.program.days[0].items[0].options = ['olmayan-hareket']; }),
     'Yedek dosyası bozuk: Push gününde bir satır okunamadı.',
   );
+  const badWalk = 'Yedek dosyası bozuk: Push gününün yürüyüşü okunamadı.';
+  assertEqual(broken((backup) => { backup.program.days[0].walk = { minutes: 0, speed: 5, incline: 1 }; }), badWalk);
+  assertEqual(broken((backup) => { backup.program.days[0].walk = { minutes: 20, speed: '5', incline: 1 }; }), badWalk);
+  assertEqual(broken((backup) => { backup.program.days[0].walk = { minutes: 20, speed: 5, incline: -1 }; }), badWalk);
   assertEqual(broken((backup) => { backup.sessions[0].startedAt = 'dün'; }), 'Yedek dosyası bozuk: 1. antrenman okunamadı.');
   assertEqual(broken((backup) => { backup.sessions[1].id = 'bitti'; }), 'Yedek dosyası bozuk: 2. antrenman okunamadı.');
   assertEqual(broken((backup) => { backup.sessions[0].entries[0].sets[0].reps = 1.5; }), 'Yedek dosyası bozuk: 1. antrenman okunamadı.');
@@ -1254,6 +1291,10 @@ test('gün ekleme, adlandırma, sıralama ve silme; program "düzenlendi" olarak
   assertEqual(movedDay(up, 'push', -1).days.map((day) => day.id), up.days.map((day) => day.id), 'baştaki gün yukarı gitmez');
   assertEqual(renamedDay(up, 'day-1', 'Kol').days[4].name, 'Kol');
   assertEqual(withoutDay(up, 'legs').days.map((day) => day.id), ['push', 'pull', 'upper', 'day-1', 'lower']);
+  // Günün yürüyüşü düzenleyicide değişmez; ad, sıra ve satır değişikliklerinde kalır.
+  const walk = { minutes: 10, speed: 5.5, incline: 2.5 };
+  assertEqual(renamedDay(up, 'push', 'İtiş').days[0].walk, walk);
+  assertEqual(withoutItem(movedItem(up, 'push', 'push-cable-fly', 1), 'push', 'push-machine-chest-press').days[0].walk, walk);
 });
 
 test('sıradaki gün programdaki yeni sıraya göre; silinen günden sonra ilk gün', () => {

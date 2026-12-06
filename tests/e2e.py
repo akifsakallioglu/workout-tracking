@@ -3234,6 +3234,14 @@ def upgrade_resilience_steps(run):
 
 # Uygulamanın gerçek başlangıç programı: gün kimliği → (ad, [(hareket, hedef)]). Bu akışlar uygulamanın
 # kendisinde çalışır (run.real_url); diğer akışlar test programıyla.
+# Günün sonundaki yürüyüş, gün kimliğine göre.
+START_WALKS = {
+    "upper-a": "20 dk · 5,0 km/sa · %3 eğim",
+    "lower-a": "15 dk · 4,8 km/sa · %1 eğim",
+    "upper-b": "20 dk · 5,0 km/sa · %3 eğim",
+    "lower-b": "15 dk · 4,8 km/sa · %1 eğim",
+}
+
 START_PROGRAM = {
     "upper-a": ("Üst A", [
         ("Machine Chest Press", "3 × 8"),
@@ -3292,6 +3300,7 @@ def start_program_steps(run):
             expect(page.locator("[data-card] h2")).to_have_text([title for title, _ in rows])
             expect(page.locator("[data-card] .target")).to_have_text([f"Hedef {target}" for _, target in rows])
             expect(page.locator("[data-card] .no-machine")).to_have_count(len(rows))
+            expect(page.locator(".cards + .walk .walk-plan")).to_have_text(START_WALKS[day_id])
             if day_id == "upper-b":
                 page.screenshot(path=str(ARTIFACTS / "asama18-ust-b.png"), full_page=True)
             go_home(page)
@@ -3344,7 +3353,7 @@ def start_program_steps(run):
 
     return [
         ("Ana sayfa: Sıradaki Üst A ve görseli; 4 gün ve hareket sayıları", home_screen),
-        ("Her günün hareketleri belgedeki sırayla ve hedefleriyle; makinesiz başlıyor", days_in_order),
+        ("Her günün hareketleri belgedeki sırayla ve hedefleriyle, sonunda yürüyüş; makinesiz başlıyor", days_in_order),
         ("Ekipman doluysa yapılan hareketler '+ Hareket ekle' listesinde", alternatives_in_add_exercise),
         ("Uzun hareket ve makine adlarıyla 320 px'te taşma yok; dokunma alanları en az 44 px", fits_phone_widths),
     ]
@@ -3421,7 +3430,7 @@ def program_switch_steps(run):
         expect(page.locator("#next-title")).to_have_text("Üst A")
         expect(page.locator(".day-name")).to_have_text(["Üst A", "Alt A", "Üst B", "Alt B"])
         saved = stored_program(page)
-        assert saved["seedVersion"] == 5, saved["seedVersion"]
+        assert saved["seedVersion"] == 6, saved["seedVersion"]
         assert [day["id"] for day in saved["days"]] == ["upper-a", "lower-a", "upper-b", "lower-b"], saved["days"]
         assert "customized" not in saved, "Yeni program düzenlenmemiş sayılmalı"
         assert saved["exercises"]["cable-fly"]["equipment"] == [{"id": "eq-fly", "name": "Kablo", "unit": "kg"}], \
@@ -3482,7 +3491,7 @@ def program_switch_steps(run):
     ]
 
 
-# ---------------------------------------------------------------- Programda hareket değişikliği (5. sürüm)
+# ---------------------------------------------------------------- Düzenlenmiş programın yükseltilmesi (5. ve 6. sürüm)
 
 def exercise_swap_steps(run):
     def install_version4(page):
@@ -3530,7 +3539,10 @@ def exercise_swap_steps(run):
         page.goto(run.real_url + "/")
         expect(page.locator("#next-title")).to_have_text("Üst B")  # son antrenman Alt A
         saved = stored_program(page)
-        assert (saved["seedVersion"], saved.get("customized")) == (5, True), saved
+        assert (saved["seedVersion"], saved.get("customized")) == (6, True), saved
+        walks = [(day["id"], day.get("walk")) for day in saved["days"]]
+        upper, lower = {"minutes": 20, "speed": 5, "incline": 3}, {"minutes": 15, "speed": 4.8, "incline": 1}
+        assert walks == [("upper-a", upper), ("lower-a", lower), ("upper-b", upper), ("lower-b", lower)], walks
         items = {day["id"]: day["items"] for day in saved["days"]}
         assert items["lower-a"][5]["options"] == ["ex-crunch"], items["lower-a"][5]
         assert items["lower-b"][2]["options"] == ["dumbbell-split-squat"], items["lower-b"][2]
@@ -3546,6 +3558,7 @@ def exercise_swap_steps(run):
         expect(radio(crunch, "Crunch makinesi · kademe")).to_be_checked()
         expect(last_time(crunch)).to_contain_text("8k × 15 · 13")
         expect(card(page, "Cable Crunch")).to_have_count(0)
+        expect(page.locator(".walk-plan")).to_have_text("15 dk · 4,8 km/sa · %1 eğim")
         go_home(page)
         open_day(page, "lower-b", "Alt B")
         expect(page.locator("[data-card] h2").nth(2)).to_have_text("Dumbbell Split Squat")
@@ -3558,10 +3571,51 @@ def exercise_swap_steps(run):
         expect(page.locator(".days .day .day-name")).to_have_text(["Machine Seated Crunch"])
 
     return [
-        ("Düzenlenmiş programda yalnızca Alt A ve Alt B'deki iki hareket değişiyor; düzenlemeler kalıyor",
+        ("Düzenlenmiş programda yalnızca Alt A ve Alt B'deki iki hareket değişiyor ve yürüyüşler geliyor; düzenlemeler kalıyor",
          edited_program_gets_swaps),
         ("'+ Yeni hareket' ile eklenmiş aynı adlı hareket satıra bağlanıyor: makinesi seçili, geçen seferi görünüyor",
          adopted_exercise_keeps_machine_and_record),
+    ]
+
+
+# ---------------------------------------------------------------- Antrenman sonunda yürüyüş
+
+def walk_steps(run):
+    # Test programında yalnızca Push'ta yürüyüş var (10 dk, 5,5 km/sa, %2,5 eğim).
+    def shown_after_cards(page):
+        page.goto(run.base_url + "/")
+        open_day(page, "push", "Push")
+        walk = page.locator(".walk")
+        expect(walk.locator("h2")).to_have_text("Yürüyüş")
+        expect(walk.locator(".walk-plan")).to_have_text("10 dk · 5,5 km/sa · %2,5 eğim")
+        expect(page.locator(".cards + .walk + .add-exercise")).to_have_count(1)  # kartlardan sonra, "+ Hareket ekle"den önce
+        expect(walk.locator("input, button, select, a")).to_have_count(0)  # salt okunur
+        page.screenshot(path=str(ARTIFACTS / "asama19-yuruyus.png"), full_page=True)
+        go_home(page)
+        open_day(page, "pull", "Pull")
+        expect(page.locator(".walk")).to_have_count(0)
+        go_home(page)
+
+    def not_recorded_nor_in_history_edit(page):
+        open_day(page, "push", "Push")
+        rope = card(page, "Rope Pushdown")
+        add_machine(rope, "Kablo", "kg")
+        log_sets(rope, "40", ["12"])
+        finish(page)
+        expect(page.locator("#flash")).to_have_text("Push antrenmanı kaydedildi ✓")
+        [session] = sessions(page)
+        assert [item["exerciseId"] for item in session["entries"]] == ["rope-pushdown"], session["entries"]
+        page.goto(f"{run.base_url}/#/gecmis/{session['id']}")
+        expect(page.locator(".entry")).to_have_count(1)
+        expect(page.locator(".walk")).to_have_count(0)
+        page.get_by_role("link", name="Düzenle").click()
+        expect(page.locator("[data-card]")).to_have_count(6)
+        expect(page.locator(".walk")).to_have_count(0)
+
+    return [
+        ("Yürüyüş kartlardan sonra, '+ Hareket ekle'den önce; kutusu ve düğmesi yok; yürüyüşü olmayan günde yok",
+         shown_after_cards),
+        ("Yürüyüş kayda girmiyor; geçmişte ve geçmiş düzenlemede görünmüyor", not_recorded_nor_in_history_edit),
     ]
 
 
@@ -4024,7 +4078,7 @@ def main():
             run.flow("Altyapı", infrastructure_steps(run))
             run.flow("Başlangıç programı: Üst A, Alt A, Üst B, Alt B", start_program_steps(run))
             run.flow("Önceki programdan yeni programa geçiş", program_switch_steps(run))
-            run.flow("Programda hareket değişikliği (5. sürüm)", exercise_swap_steps(run))
+            run.flow("Düzenlenmiş programın yükseltilmesi (5. ve 6. sürüm)", exercise_swap_steps(run))
             run.flow("Ana ekran ve program", program_steps(run))
             run.flow("Tasarım: sekmeler, ana sayfa, telefon ekranı", design_steps(run))
             run.flow("Uygulama gibi geçmiş ve kaydırma", history_and_swipe_steps(run), has_touch=True)
@@ -4043,6 +4097,7 @@ def main():
             run.flow("Makine yönetimi ve hareket ekleme", machine_management_steps(run))
             run.flow("Makineye göre değerler", machine_values_steps(run))
             run.flow("En uzun süredir ilerlemeyen hareketler", stalled_steps(run))
+            run.flow("Antrenman sonunda yürüyüş", walk_steps(run))
             run.flow("İnternetsiz çalışma", offline_steps(run))
             run.flow("Yeni sürüm ve güncelleme", update_steps(copy_url, app_copy), init_script=FAIL_WRITES_SCRIPT)
             run.flow("Günler ayrı, makineler harekete ait", day_separation_steps(run))

@@ -2,7 +2,8 @@
 // iki dönüşümlü satır). Testler gerçek programdan (js/seed.js) bağımsızdır: birim testleri bunu içe
 // aktarır, uçtan uca akışlar uygulamanın js/seed.js yerine bu dosyayla açılan kopyasında çalışır
 // (tests/e2e.py, copy_app). Gerçek program değişince bu dosya değişmez; gerçek program kendi testlerinde
-// sınanır. Dosya js/seed.js ile aynı adları dışa aktarır.
+// sınanır. Dosya js/seed.js ile aynı adları dışa aktarır. Günün sonundaki yürüyüşü sınamak için yalnızca
+// Push'ta yürüyüş var (ondalıklı eğimle); öbür günlerde yok.
 export const SEED_VERSION = 3;
 // Bu programın geldiği sürüm (js/seed.js, PROGRAM_VERSION): ilk sürümden beri aynı program.
 export const PROGRAM_VERSION = 1;
@@ -55,7 +56,7 @@ const DAYS = [
     ['machine-shoulder-press', 3, 10, 12],
     ['rope-pushdown', 3, 12, 15],
     ['overhead-rope-extension', 2, 15],
-  ]],
+  ], { minutes: 10, speed: 5.5, incline: 2.5 }],
   ['pull', 'Pull', [
     ['lat-pulldown-wide-grip', 3, 10],
     ['cable-row', 3, 12],
@@ -97,12 +98,13 @@ const DAYS = [
 export const program = {
   seedVersion: SEED_VERSION,
   exercises: Object.fromEntries(Object.entries(EXERCISES).map(([id, name]) => [id, { name, equipment: [] }])),
-  days: DAYS.map(([id, name, items]) => ({
+  days: DAYS.map(([id, name, items, walk]) => ({
     id,
     name,
     items: items.map(([exercises, sets, repMin, repMax = repMin]) => {
       const options = [exercises].flat();
       return { id: `${id}-${options.join('-')}`, options, sets, repMin, repMax };
     }),
+    ...(walk ? { walk: { ...walk } } : {}),
   })),
 };

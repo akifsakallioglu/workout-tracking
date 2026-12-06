@@ -5,6 +5,7 @@ export const UNIT_LABELS = { kg: 'kg', level: 'kademe', none: 'ağırlıksız' }
 const WEIGHT_PATTERN = /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
 const REPS_PATTERN = /^\d+$/;
 const numberFormat = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
+const speedFormat = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const dayMonth = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
 const dayMonthYear = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
 const timeFormat = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' });
@@ -343,7 +344,8 @@ export function upgradeProgram(stored, seed, used = new Set(), { programVersion 
   const { customized, ...rest } = stored;
   if (customized && version >= programVersion) {
     const changes = replacements.filter(([since]) => since > version).map(([, dayId, from, to]) => [dayId, from, idOf(to)]);
-    return { ...stored, seedVersion: seed.seedVersion, exercises, days: replacedExercises(stored.days, changes) };
+    const days = withSeedWalks(replacedExercises(stored.days, changes), start.days);
+    return { ...stored, seedVersion: seed.seedVersion, exercises, days };
   }
   return { ...rest, seedVersion: seed.seedVersion, exercises, days: start.days };
 }
@@ -370,6 +372,16 @@ function adoptExercises(seed, exercises) {
   }));
   const kept = Object.entries(seed.exercises).filter(([id]) => !adopted.has(id));
   return { start: { ...seed, exercises: Object.fromEntries(kept), days }, idOf };
+}
+
+// Günün sonundaki yürüyüş başlangıç programından gelir ve program düzenleyicide değişmez: düzenlenmiş
+// programın aynı kimlikli günlerine de yazılır; başlangıç programında yürüyüşü olmayan günde (sonradan
+// eklenen gün) yoktur.
+function withSeedWalks(days, seedDays) {
+  return days.map(({ walk: _, ...day }) => {
+    const walk = seedDays.find((seedDay) => seedDay.id === day.id)?.walk;
+    return walk ? { ...day, walk } : day;
+  });
 }
 
 // Düzenlenmiş günlerde hareket değişiklikleri ([gün, eski hareket, yeni hareket]): eski hareket o günün
@@ -587,6 +599,14 @@ export function formatTarget({ sets, repMax }) {
   return `${sets} × ${repMax}`;
 }
 
+// Günün sonundaki yürüyüş: "20 dk · 5,0 km/sa · %3 eğim". Hız bir ondalıkla yazılır. Her parçanın içi
+// bölünmez boşlukludur: dar ekranda satır yalnızca "·"dan sonra kırılır.
+export function formatWalk({ minutes, speed, incline }) {
+  return [`${minutes} dk`, `${speedFormat.format(speed)} km/sa`, `%${numberFormat.format(incline)} eğim`]
+    .map((part) => part.replaceAll(' ', '\u00a0'))
+    .join(' · ');
+}
+
 // "21 Eyl"; başka bir yıldaysa "21 Eyl 2025"
 export function formatDate(iso, now = new Date()) {
   const date = new Date(iso);
@@ -744,6 +764,7 @@ function backupError(data) {
     const validItem = (item) =>
       isItem(item) && item.options.every((option) => Object.hasOwn(program.exercises, option));
     if (!day.items.every(validItem)) return corrupt(`${day.name} gününde bir satır okunamadı`);
+    if (day.walk !== undefined && !isWalk(day.walk)) return corrupt(`${day.name} gününün yürüyüşü okunamadı`);
   }
 
   if (!Array.isArray(sessions)) return corrupt('antrenmanlar okunamadı');
@@ -776,6 +797,9 @@ const isTarget = (target) =>
   isObject(target) && isCount(target.sets) && isCount(target.repMin) && isCount(target.repMax) && target.repMax >= target.repMin;
 const isOptions = (options) => Array.isArray(options) && options.length > 0 && options.every(isText);
 const isItem = (item) => isTarget(item) && isText(item.id) && isOptions(item.options);
+const isPositive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
+const isWalk = (walk) =>
+  isObject(walk) && isCount(walk.minutes) && isPositive(walk.speed) && (walk.incline === 0 || isPositive(walk.incline));
 const isEquipment = (equipment) =>
   isObject(equipment) && isText(equipment.id) && isText(equipment.name) && isUnit(equipment.unit);
 const isSet = (set) => isObject(set) && isCount(set.reps) && (set.weight === null || (typeof set.weight === 'number' && set.weight > 0));
